@@ -1,0 +1,698 @@
+#include "Cli.h"
+
+#include <algorithm>
+#include <cctype>
+#include <charconv>
+#include <cstddef>
+#include <cstdio>
+#include <exception>
+#include <iostream>
+#include <istream>
+#include <ostream>
+#include <stdexcept>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <conio.h>
+#include <io.h>
+#include <windows.h>
+#endif
+
+#include "PasswordStrength.h"
+#include "Safe.h"
+#include "SafeFile.h"
+
+namespace Cli
+{
+    namespace
+    {
+        constexpr std::string_view CLEAR_SCREEN_SEQUENCE{"\x1b[2J\x1b[3J\x1b[H"};
+        // DECSC/DECRC save and restore the cursor without clearing or scrolling.
+        constexpr std::string_view SAVE_CURSOR{"\x1b" "7"};
+        constexpr std::string_view RESTORE_CURSOR{"\x1b" "8"};
+        constexpr std::string_view ERASE_LINE{"\x1b[2K"};
+        constexpr std::string_view ERASE_TO_LINE_END{"\x1b[K"};
+        // The strength meter always occupies exactly two rows above the prompt.
+        constexpr std::string_view MOVE_UP_TWO_LINES{"\x1b[2A"};
+
+#ifdef _WIN32
+        std::size_t consoleColumns()
+        {
+            CONSOLE_SCREEN_BUFFER_INFO info{};
+            const HANDLE handle = GetStdHandle(STD_OUTPUT_HANDLE);
+            if (handle != nullptr && handle != INVALID_HANDLE_VALUE &&
+                GetConsoleScreenBufferInfo(handle, &info))
+            {
+                const int width = info.srWindow.Right - info.srWindow.Left + 1;
+                if (width > 0)
+                {
+                    return static_cast<std::size_t>(width);
+                }
+            }
+            return 80;
+        }
+#endif
+    }
+
+    Cli::Cli(std::istream& input, std::ostream& output, std::filesystem::path appDir)
+        : m_in(input), m_out(output), m_appDir(std::move(appDir))
+    {
+    }
+
+    int Cli::run()
+    {
+        while (!m_endOfInput)
+        {
+            showMainMenu();
+
+            int choice = -1;
+            const InputStatus status = readNumber(choice);
+            if (status == InputStatus::EndOfInput)
+            {
+                break;
+            }
+            if (status == InputStatus::Invalid)
+            {
+                m_notice = "Invalid option. Please choose a number from the menu.";
+                continue;
+            }
+
+            switch (choice)
+            {
+            case 0:
+                m_out << "Goodbye.\n";
+                return 0;
+            case 1:
+                startNewVault();
+                break;
+            case 2:
+                openFolderMenu();
+                break;
+            default:
+                m_notice = "Invalid option. Please choose a number from the menu.";
+                break;
+            }
+        }
+
+        return 0;
+    }
+
+    void Cli::clearScreen() const
+    {
+        // Clear the screen, erase saved lines and put the cursor back at the top-left.
+        m_out << CLEAR_SCREEN_SEQUENCE;
+        m_out.flush();
+    }
+
+    void Cli::drawTitle(std::string_view title) const
+    {
+        m_out << "========================================\n";
+        m_out << title << "\n";
+        m_out << "========================================\n";
+    }
+
+    void Cli::drawNotice()
+    {
+        if (!m_notice.empty())
+        {
+            m_out << m_notice << "\n\n";
+            m_notice.clear();
+        }
+    }
+
+    void Cli::showMainMenu()
+    {
+        clearScreen();
+        drawTitle("Password Vault");
+        drawNotice();
+
+        m_out << "  0. Quit\n";
+        m_out << "  1. Start a new vault (Create the basic folder)\n";
+        m_out << "  2. Open a folder\n";
+        m_out << "Choose an option: ";
+    }
+
+    void Cli::startNewVault()
+    {
+        m_out << "\nEnter a name for the new vault (leave empty for the default \"Vault\"): ";
+        m_out.flush();
+
+        std::string name;
+        if (!std::getline(m_in, name))
+        {
+            m_endOfInput = true;
+            return;
+        }
+
+        name = trim(name);
+        if (name.empty())
+        {
+            name = std::string(Safe::Safe::VAULT_DIR_NAME);
+        }
+
+        try
+        {
+            if (!Safe::Safe::isValidVaultFolderName(name))
+            {
+                m_notice = "Invalid vault name [" + name + "]. Use a single folder name without reserved characters.";
+                return;
+            }
+
+            const std::filesystem::path folderPath = m_appDir / name;
+            std::error_code ec;
+            if (std::filesystem::exists(folderPath, ec) && !ec)
+            {
+                m_notice = "A vault folder named [" + name + "] already exists at " + folderPath.string();
+                return;
+            }
+
+            Safe::Safe safe(m_appDir, name);
+            m_notice = "Created vault folder [" + name + "] at " + safe.vaultDir().string() +
+                "\nOpen the folder to create a new safe.";
+        }
+        catch (const std::exception& error)
+        {
+            m_notice = std::string("Could not create vault: ") + error.what();
+        }
+    }
+
+    void Cli::openFolderMenu()
+    {
+        while (!m_endOfInput)
+        {
+            std::vector<std::filesystem::path> folders;
+            try
+            {
+                folders = Safe::Safe::listVaultFolders(m_appDir);
+            }
+            catch (const std::exception& error)
+            {
+                m_notice = std::string("Could not list vault folders: ") + error.what();
+                return;
+            }
+
+            if (folders.empty())
+            {
+                m_notice = "No vault folders exist yet. Start a new vault first.";
+                return;
+            }
+
+            clearScreen();
+            drawTitle("Open a folder");
+            drawNotice();
+
+            m_out << "Existing folders:\n";
+            m_out << "  0. Go back\n";
+            for (std::size_t index = 0; index < folders.size(); ++index)
+            {
+                m_out << "  " << (index + 1) << ". " << folders[index].filename().string() << "\n";
+            }
+            m_out << "Select a folder: ";
+
+            int choice = -1;
+            const InputStatus status = readNumber(choice);
+            if (status == InputStatus::EndOfInput)
+            {
+                return;
+            }
+            if (status == InputStatus::Invalid || choice < 0 || choice > static_cast<int>(folders.size()))
+            {
+                m_notice = "Invalid option. Please choose a number from the list.";
+                continue;
+            }
+            if (choice == 0)
+            {
+                return;
+            }
+
+            runOpenedFolder(folders[static_cast<std::size_t>(choice - 1)]);
+
+            // Going back from an opened folder closes it and returns to the main menu.
+            return;
+        }
+    }
+
+    void Cli::runOpenedFolder(const std::filesystem::path& folderPath)
+    {
+        const std::string folderName = folderPath.filename().string();
+
+        while (!m_endOfInput)
+        {
+            // The opened folder name always stays at the top of the screen.
+            clearScreen();
+            drawTitle("Folder: " + folderName);
+            drawNotice();
+
+            m_out << "  0. Go back (close folder)\n";
+            m_out << "  1. Create a new safe\n";
+            m_out << "  2. Open a safe\n";
+            m_out << "Choose an option: ";
+
+            int choice = -1;
+            const InputStatus status = readNumber(choice);
+            if (status == InputStatus::EndOfInput)
+            {
+                return;
+            }
+            if (status == InputStatus::Invalid)
+            {
+                m_notice = "Invalid option. Please choose a number from the menu.";
+                continue;
+            }
+
+            switch (choice)
+            {
+            case 1:
+                createSafeInVault(folderPath);
+                break;
+            case 2:
+                openSafeMenu(folderPath);
+                break;
+            case 0:
+                return;
+            default:
+                m_notice = "Invalid option. Please choose a number from the menu.";
+                break;
+            }
+        }
+    }
+
+    void Cli::createSafeInVault(const std::filesystem::path& vaultPath)
+    {
+        const std::string vaultName = vaultPath.filename().string();
+
+        m_out << "\nEnter a name for the new safe (must end in .vt): ";
+        m_out.flush();
+
+        std::string name;
+        if (!std::getline(m_in, name))
+        {
+            m_endOfInput = true;
+            return;
+        }
+
+        name = trim(name);
+
+        try
+        {
+            if (!Safe::Safe::isValidVaultFileName(name))
+            {
+                m_notice = "Invalid safe name [" + name + "]. Expected a plain file name ending in .vt.";
+                return;
+            }
+
+            const std::filesystem::path safePath = vaultPath / name;
+            std::error_code ec;
+            if (std::filesystem::exists(safePath, ec) && !ec)
+            {
+                m_notice = "A safe named [" + name + "] already exists in vault [" + vaultName + "]";
+                return;
+            }
+
+            for (;;)
+            {
+                std::string password;
+                if (!promptPassword("Enter a password for the new safe: ", password))
+                {
+                    if (!m_endOfInput)
+                    {
+                        m_notice = "Password entry cancelled.";
+                    }
+                    return;
+                }
+                if (password.empty())
+                {
+                    m_notice = "Password cannot be empty.";
+                    return;
+                }
+
+                std::string confirmation;
+                if (!promptPassword("Confirm the password for the new safe: ", confirmation, false))
+                {
+                    if (!m_endOfInput)
+                    {
+                        m_notice = "Password entry cancelled.";
+                    }
+                    return;
+                }
+
+                if (password == confirmation)
+                {
+                    Safe::Safe safe(m_appDir, vaultName);
+                    safe.createNewSafeFile(name, password);
+                    m_notice = "Created safe [" + name + "] in vault [" + vaultName + "]";
+                    return;
+                }
+
+                m_out << "\nPasswords do not match.\n";
+                for (;;)
+                {
+                    m_out << "Do you want to retry entering the password? (y/n): ";
+                    m_out.flush();
+
+                    std::string answer;
+                    if (!std::getline(m_in, answer))
+                    {
+                        m_endOfInput = true;
+                        return;
+                    }
+
+                    answer = trim(answer);
+                    std::transform(answer.begin(), answer.end(), answer.begin(),
+                        [](unsigned char character)
+                        {
+                            return static_cast<char>(std::tolower(character));
+                        });
+
+                    if (answer == "y" || answer == "yes")
+                    {
+                        break;
+                    }
+                    if (answer == "n" || answer == "no" || answer.empty())
+                    {
+                        m_notice = "Passwords do not match. Safe [" + name + "] was not created.";
+                        return;
+                    }
+
+                    m_out << "Please answer yes or no.\n";
+                }
+            }
+        }
+        catch (const std::exception& error)
+        {
+            m_notice = std::string("Could not create safe: ") + error.what();
+        }
+    }
+
+    void Cli::openSafeMenu(const std::filesystem::path& vaultPath)
+    {
+        const std::string vaultName = vaultPath.filename().string();
+
+        while (!m_endOfInput)
+        {
+            std::vector<std::filesystem::path> safes;
+            try
+            {
+                safes = Safe::Safe::listSafeFiles(vaultPath);
+            }
+            catch (const std::exception& error)
+            {
+                m_notice = std::string("Could not list safes: ") + error.what();
+                return;
+            }
+
+            if (safes.empty())
+            {
+                m_notice = "No safes exist yet in vault [" + vaultName + "]. Create a new safe first.";
+                return;
+            }
+
+            clearScreen();
+            drawTitle("Folder: " + vaultName + " > Open a safe");
+            drawNotice();
+
+            m_out << "Existing safes:\n";
+            m_out << "  0. Go back\n";
+            for (std::size_t index = 0; index < safes.size(); ++index)
+            {
+                m_out << "  " << (index + 1) << ". " << safes[index].filename().string() << "\n";
+            }
+            m_out << "Select a safe: ";
+
+            int choice = -1;
+            const InputStatus status = readNumber(choice);
+            if (status == InputStatus::EndOfInput)
+            {
+                return;
+            }
+            if (status == InputStatus::Invalid || choice < 0 || choice > static_cast<int>(safes.size()))
+            {
+                m_notice = "Invalid option. Please choose a number from the list.";
+                continue;
+            }
+            if (choice == 0)
+            {
+                return;
+            }
+
+            const std::filesystem::path& safePath = safes[static_cast<std::size_t>(choice - 1)];
+            const std::string safeName = safePath.filename().string();
+
+            std::string password;
+            if (!promptPassword("Enter the password for safe [" + safeName + "]: ", password, false))
+            {
+                if (!m_endOfInput)
+                {
+                    m_notice = "Password entry cancelled.";
+                }
+                return;
+            }
+
+            try
+            {
+                (void)Safe::SafeFile::load(safePath, password);
+            }
+            catch (const Safe::AuthenticationError&)
+            {
+                m_notice = "Incorrect password for safe [" + safeName + "]";
+                continue;
+            }
+            catch (const std::exception& error)
+            {
+                m_notice = "Could not open safe [" + safeName + "]: " + error.what();
+                continue;
+            }
+
+            runOpenedSafe(vaultPath, safePath);
+
+            // Going back from an opened safe closes it and returns to the vault folder.
+            return;
+        }
+    }
+
+    void Cli::runOpenedSafe(const std::filesystem::path& vaultPath, const std::filesystem::path& safePath)
+    {
+        const std::string title = "Folder: " + vaultPath.filename().string() +
+            " > Safe: " + safePath.filename().string();
+
+        while (!m_endOfInput)
+        {
+            clearScreen();
+            drawTitle(title);
+            drawNotice();
+
+            m_out << "  0. Go back (close safe)\n";
+            m_out << "Choose an option: ";
+
+            int choice = -1;
+            const InputStatus status = readNumber(choice);
+            if (status == InputStatus::EndOfInput)
+            {
+                return;
+            }
+            if (status == InputStatus::Ok && choice == 0)
+            {
+                return;
+            }
+
+            m_notice = "Invalid option. Please choose a number from the menu.";
+        }
+    }
+
+    bool Cli::promptPassword(std::string_view prompt, std::string& password, bool showStrength)
+    {
+        password.clear();
+
+#ifdef _WIN32
+        if (isInteractiveConsole())
+        {
+            if (showStrength)
+            {
+                // Draw the initial strength rows above the prompt so the prompt line
+                // stays last and typing happens directly after the colon.
+                const PasswordStrength initial = evaluatePasswordStrength(password);
+                m_out << '\n'
+                      << formatLengthStrength(initial) << '\n'
+                      << formatContentStrength(initial) << '\n'
+                      << prompt;
+            }
+            else
+            {
+                m_out << '\n' << prompt;
+            }
+            m_out.flush();
+            return readPasswordInteractive(prompt, password, showStrength);
+        }
+#endif
+
+        std::string line;
+        if (!std::getline(m_in, line))
+        {
+            m_out << prompt << '\n';
+            m_out.flush();
+            m_endOfInput = true;
+            return false;
+        }
+
+        password = std::move(line);
+        if (showStrength)
+        {
+            const PasswordStrength strength = evaluatePasswordStrength(password);
+            // Non-interactive streams cannot redraw in place, so emit the final
+            // strength rows above the prompt to match the interactive layout.
+            m_out << '\n'
+                  << formatLengthStrength(strength) << '\n'
+                  << formatContentStrength(strength) << '\n'
+                  << prompt << '\n';
+        }
+        else
+        {
+            m_out << '\n' << prompt << '\n';
+        }
+        m_out.flush();
+        return true;
+    }
+
+    bool Cli::isInteractiveConsole() const
+    {
+#ifdef _WIN32
+        return &m_in == &std::cin && &m_out == &std::cout &&
+            _isatty(_fileno(stdin)) != 0 && _isatty(_fileno(stdout)) != 0;
+#else
+        return false;
+#endif
+    }
+
+#ifdef _WIN32
+    bool Cli::readPasswordInteractive(std::string_view prompt, std::string& password, bool showStrength)
+    {
+        const std::size_t lineBreak = prompt.find_last_of('\n');
+        const std::size_t promptLength = lineBreak == std::string_view::npos
+            ? prompt.size()
+            : prompt.size() - lineBreak - 1;
+        const std::size_t columns = consoleColumns();
+        const std::size_t maskCapacity =
+            columns > promptLength + 1 ? columns - promptLength - 1 : 0;
+
+        // Keep the saved cursor at the end of the prompt line (before any mask
+        // characters). Every redraw restores it and returns to it, so nothing
+        // is duplicated and the prompt line stays put.
+        m_out << SAVE_CURSOR;
+        m_out.flush();
+
+        auto redraw = [&]()
+        {
+            const std::size_t shownStars = password.size() < maskCapacity ? password.size() : maskCapacity;
+
+            if (showStrength)
+            {
+                const PasswordStrength strength = evaluatePasswordStrength(password);
+                m_out << RESTORE_CURSOR << '\r' << MOVE_UP_TWO_LINES
+                      << ERASE_LINE << formatLengthStrength(strength) << '\n'
+                      << ERASE_LINE << formatContentStrength(strength)
+                      << RESTORE_CURSOR;
+            }
+            else
+            {
+                m_out << RESTORE_CURSOR;
+            }
+
+            m_out << ERASE_TO_LINE_END << std::string(shownStars, '*');
+            m_out.flush();
+        };
+
+        for (;;)
+        {
+            const int key = _getch();
+            if (key == 0 || key == 0xE0)
+            {
+                // Extended key (arrows, function keys): consume the scan code and ignore it.
+                (void)_getch();
+                continue;
+            }
+
+            if (key == '\r' || key == '\n')
+            {
+                m_out << '\n';
+                m_out.flush();
+                return true;
+            }
+
+            if (key == 3 || key == 26)
+            {
+                // Ctrl+C / Ctrl+Z: clear the mask characters and cancel entry.
+                m_out << RESTORE_CURSOR << ERASE_TO_LINE_END << '\n';
+                m_out.flush();
+                return false;
+            }
+
+            if (key == 8 || key == 127)
+            {
+                if (!password.empty())
+                {
+                    password.pop_back();
+                    redraw();
+                }
+                continue;
+            }
+
+            if (key >= 32)
+            {
+                password.push_back(static_cast<char>(key));
+                redraw();
+            }
+        }
+    }
+#endif
+
+    Cli::InputStatus Cli::readNumber(int& value)
+    {
+        m_out.flush();
+
+        std::string line;
+        if (!std::getline(m_in, line))
+        {
+            m_endOfInput = true;
+            return InputStatus::EndOfInput;
+        }
+
+        line = trim(line);
+        if (line.empty())
+        {
+            return InputStatus::Invalid;
+        }
+
+        int parsed = 0;
+        const char* begin = line.data();
+        const char* end = line.data() + line.size();
+        const auto [pointer, errorCode] = std::from_chars(begin, end, parsed);
+        if (errorCode != std::errc{} || pointer != end)
+        {
+            return InputStatus::Invalid;
+        }
+
+        value = parsed;
+        return InputStatus::Ok;
+    }
+
+    std::string Cli::trim(const std::string& text)
+    {
+        constexpr std::string_view whitespace{" \t\r\n"};
+        const std::size_t first = text.find_first_not_of(whitespace);
+        if (first == std::string::npos)
+        {
+            return {};
+        }
+        const std::size_t last = text.find_last_not_of(whitespace);
+        return text.substr(first, last - first + 1);
+    }
+}

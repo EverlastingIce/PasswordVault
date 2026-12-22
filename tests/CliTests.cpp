@@ -1,0 +1,668 @@
+#include <gtest/gtest.h>
+
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "Cli.h"
+#include "Safe.h"
+#include "SafeFile.h"
+
+namespace
+{
+    namespace fs = std::filesystem;
+
+    struct CliResult
+    {
+        int exitCode{};
+        std::string output;
+    };
+
+    class CliTest : public ::testing::Test
+    {
+    protected:
+        void SetUp() override
+        {
+            const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
+            m_appDir = fs::temp_directory_path() /
+                ("PasswordVaultCliTest_" + std::string(info->test_suite_name()) + "_" + info->name());
+
+            std::error_code ec;
+            fs::remove_all(m_appDir, ec);
+            fs::create_directories(m_appDir);
+        }
+
+        void TearDown() override
+        {
+            std::error_code ec;
+            fs::remove_all(m_appDir, ec);
+        }
+
+        CliResult runCli(const std::string& input) const
+        {
+            std::istringstream in(input);
+            std::ostringstream out;
+            Cli::Cli cli(in, out, m_appDir);
+            const int exitCode = cli.run();
+            return {exitCode, out.str()};
+        }
+
+        std::size_t countOccurrences(const std::string& text, const std::string& needle) const
+        {
+            std::size_t count = 0;
+            std::size_t position = 0;
+            while ((position = text.find(needle, position)) != std::string::npos)
+            {
+                ++count;
+                position += needle.size();
+            }
+            return count;
+        }
+
+        fs::path m_appDir;
+    };
+}
+
+TEST_F(CliTest, MainMenuShowsQuitFirstThenBasicOptionsAndExits)
+{
+    const CliResult result = runCli("0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    const std::size_t quitPosition = result.output.find("0. Quit");
+    const std::size_t newVaultPosition =
+        result.output.find("1. Start a new vault (Create the basic folder)");
+    const std::size_t openFolderPosition = result.output.find("2. Open a folder");
+    ASSERT_NE(quitPosition, std::string::npos);
+    ASSERT_NE(newVaultPosition, std::string::npos);
+    ASSERT_NE(openFolderPosition, std::string::npos);
+    EXPECT_LT(quitPosition, newVaultPosition);
+    EXPECT_LT(newVaultPosition, openFolderPosition);
+    EXPECT_NE(result.output.find("Goodbye."), std::string::npos);
+}
+
+TEST_F(CliTest, InvalidMainMenuChoicesAreRejected)
+{
+    const CliResult result = runCli("abc\n3\n99\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_EQ(countOccurrences(result.output, "Invalid option"), 3u);
+    EXPECT_NE(result.output.find("Goodbye."), std::string::npos);
+}
+
+TEST_F(CliTest, ZeroOptionIsFirstInEveryMenu)
+{
+    Safe::Safe work{m_appDir, "Work"};
+    work.createNewSafeFile("safe.vt", "vault-pass");
+
+    const CliResult result = runCli("2\n1\n2\n1\nvault-pass\n0\n0\n0\n");
+    ASSERT_EQ(result.exitCode, 0);
+
+    // Main menu: 0. Quit before 1. Start...
+    const std::size_t quitPosition = result.output.find("0. Quit");
+    const std::size_t startVaultPosition =
+        result.output.find("1. Start a new vault (Create the basic folder)");
+    ASSERT_NE(quitPosition, std::string::npos);
+    ASSERT_NE(startVaultPosition, std::string::npos);
+    EXPECT_LT(quitPosition, startVaultPosition);
+
+    // Folder list: 0. Go back before 1. Work
+    const std::size_t folderListStart = result.output.find("Existing folders:");
+    ASSERT_NE(folderListStart, std::string::npos);
+    const std::size_t folderListEnd = result.output.find("Select a folder:", folderListStart);
+    ASSERT_NE(folderListEnd, std::string::npos);
+    const std::string folderListBlock =
+        result.output.substr(folderListStart, folderListEnd - folderListStart);
+    const std::size_t folderListZero = folderListBlock.find("0. Go back");
+    const std::size_t folderListOne = folderListBlock.find("1. Work");
+    ASSERT_NE(folderListZero, std::string::npos);
+    ASSERT_NE(folderListOne, std::string::npos);
+    EXPECT_LT(folderListZero, folderListOne);
+
+    // Opened folder menu: 0. Go back (close folder) before 1. Create a new safe
+    const std::size_t folderMenuStart = result.output.find("Folder: Work\n");
+    ASSERT_NE(folderMenuStart, std::string::npos);
+    const std::size_t folderMenuEnd = result.output.find("Choose an option: ", folderMenuStart);
+    ASSERT_NE(folderMenuEnd, std::string::npos);
+    const std::string folderMenuBlock =
+        result.output.substr(folderMenuStart, folderMenuEnd - folderMenuStart);
+    const std::size_t folderMenuZero = folderMenuBlock.find("0. Go back (close folder)");
+    const std::size_t folderMenuOne = folderMenuBlock.find("1. Create a new safe");
+    ASSERT_NE(folderMenuZero, std::string::npos);
+    ASSERT_NE(folderMenuOne, std::string::npos);
+    EXPECT_LT(folderMenuZero, folderMenuOne);
+
+    // Safe list: 0. Go back before 1. safe.vt
+    const std::size_t safeListStart = result.output.find("Existing safes:");
+    ASSERT_NE(safeListStart, std::string::npos);
+    const std::size_t safeListEnd = result.output.find("Select a safe:", safeListStart);
+    ASSERT_NE(safeListEnd, std::string::npos);
+    const std::string safeListBlock =
+        result.output.substr(safeListStart, safeListEnd - safeListStart);
+    const std::size_t safeListZero = safeListBlock.find("0. Go back");
+    const std::size_t safeListOne = safeListBlock.find("1. safe.vt");
+    ASSERT_NE(safeListZero, std::string::npos);
+    ASSERT_NE(safeListOne, std::string::npos);
+    EXPECT_LT(safeListZero, safeListOne);
+
+    // Opened safe menu: only 0. Go back (close safe), and 1 is no longer an option.
+    const std::size_t safeTitle = result.output.find("Folder: Work > Safe: safe.vt");
+    ASSERT_NE(safeTitle, std::string::npos);
+    const std::size_t safeMenuEnd = result.output.find("Choose an option: ", safeTitle);
+    ASSERT_NE(safeMenuEnd, std::string::npos);
+    const std::string safeMenuBlock = result.output.substr(safeTitle, safeMenuEnd - safeTitle);
+    EXPECT_NE(safeMenuBlock.find("0. Go back (close safe)"), std::string::npos);
+    EXPECT_EQ(safeMenuBlock.find("1. "), std::string::npos);
+}
+
+TEST_F(CliTest, StartNewVaultWithDefaultNameCreatesEmptyBasicFolder)
+{
+    const CliResult result = runCli("1\n\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("Created vault folder [Vault]"), std::string::npos);
+    EXPECT_NE(result.output.find("Open the folder to create a new safe."), std::string::npos);
+    EXPECT_TRUE(fs::is_directory(m_appDir / "Vault"));
+    EXPECT_TRUE(fs::is_empty(m_appDir / "Vault"));
+    EXPECT_FALSE(fs::exists(m_appDir / "Vault" / "safe.vt"));
+}
+
+TEST_F(CliTest, StartNewVaultWithCustomNameCreatesEmptyVaultFolder)
+{
+    const CliResult result = runCli("1\nWork\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("Created vault folder [Work]"), std::string::npos);
+    EXPECT_TRUE(fs::is_directory(m_appDir / "Work"));
+    EXPECT_TRUE(fs::is_empty(m_appDir / "Work"));
+    EXPECT_FALSE(fs::exists(m_appDir / "Work" / "safe.vt"));
+}
+
+TEST_F(CliTest, StartNewVaultDoesNotOverwriteExistingVault)
+{
+    Safe::Safe existing(m_appDir, "Work");
+    const fs::path notePath = existing.vaultDir() / "note.txt";
+    {
+        std::ofstream out(notePath, std::ios::binary);
+        out << "keep-me";
+    }
+
+    const CliResult result = runCli("1\nWork\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("already exists"), std::string::npos);
+    std::ifstream in(notePath, std::ios::binary);
+    std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    EXPECT_EQ(content, "keep-me");
+}
+
+TEST_F(CliTest, StartNewVaultRejectsInvalidName)
+{
+    const CliResult result = runCli("1\n../escape_should_not_exist\n1\nbad:name\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_EQ(countOccurrences(result.output, "Invalid vault name"), 2u);
+    EXPECT_FALSE(fs::exists(m_appDir.parent_path() / "escape_should_not_exist"));
+    EXPECT_FALSE(fs::exists(m_appDir / "bad:name"));
+}
+
+TEST_F(CliTest, OpenFolderListsExistingFoldersAndOpensSelected)
+{
+    Safe::Safe{m_appDir, "Work"};
+    Safe::Safe{m_appDir, "Personal"};
+
+    const CliResult result = runCli("2\n2\n0\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("1. Personal"), std::string::npos);
+    EXPECT_NE(result.output.find("2. Work"), std::string::npos);
+    EXPECT_NE(result.output.find("Folder: Work"), std::string::npos);
+    EXPECT_EQ(result.output.find("Folder: Personal"), std::string::npos);
+    EXPECT_NE(result.output.find("Go back (close folder)"), std::string::npos);
+    EXPECT_NE(result.output.find("Goodbye."), std::string::npos);
+}
+
+TEST_F(CliTest, OpenedFolderKeepsNameAtTopWhenReprompted)
+{
+    Safe::Safe{m_appDir, "Work"};
+
+    const CliResult result = runCli("2\n1\nbogus\n9\n0\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_GE(countOccurrences(result.output, "Folder: Work"), 3u);
+    EXPECT_EQ(countOccurrences(result.output, "Invalid option"), 2u);
+    EXPECT_NE(result.output.find("Goodbye."), std::string::npos);
+}
+
+TEST_F(CliTest, GoingBackFromFolderReturnsToMainMenu)
+{
+    Safe::Safe{m_appDir, "Work"};
+
+    const CliResult result = runCli("2\n1\n0\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_EQ(countOccurrences(result.output, "Password Vault"), 2u);
+    EXPECT_NE(result.output.find("Goodbye."), std::string::npos);
+}
+
+TEST_F(CliTest, FolderListHasGoBackOption)
+{
+    Safe::Safe{m_appDir, "Work"};
+
+    const CliResult result = runCli("2\n0\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("0. Go back"), std::string::npos);
+    EXPECT_EQ(result.output.find("Folder: Work"), std::string::npos);
+    EXPECT_EQ(countOccurrences(result.output, "Password Vault"), 2u);
+    EXPECT_NE(result.output.find("Goodbye."), std::string::npos);
+}
+
+TEST_F(CliTest, OpenFolderWithNoVaultsInformsUser)
+{
+    const CliResult result = runCli("2\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("No vault folders exist yet"), std::string::npos);
+    EXPECT_NE(result.output.find("Goodbye."), std::string::npos);
+}
+
+TEST_F(CliTest, FolderListRejectsInvalidSelection)
+{
+    Safe::Safe{m_appDir, "Work"};
+
+    const CliResult result = runCli("2\nabc\n5\n1\n0\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_GE(countOccurrences(result.output, "Invalid option"), 2u);
+    EXPECT_NE(result.output.find("Folder: Work"), std::string::npos);
+    EXPECT_NE(result.output.find("Goodbye."), std::string::npos);
+}
+
+TEST_F(CliTest, EndsGracefullyWhenInputEnds)
+{
+    const CliResult result = runCli("2\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+}
+
+TEST_F(CliTest, NewVaultAppearsInFolderList)
+{
+    const CliResult result = runCli("1\nWork\n2\n1\n0\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("Created vault folder [Work]"), std::string::npos);
+    EXPECT_NE(result.output.find("1. Work"), std::string::npos);
+    EXPECT_NE(result.output.find("Folder: Work"), std::string::npos);
+    EXPECT_NE(result.output.find("Goodbye."), std::string::npos);
+}
+
+TEST_F(CliTest, ClearsTerminalBeforeEveryScreenTitle)
+{
+    const std::string clear{"\x1b[2J\x1b[3J\x1b[H"};
+    Safe::Safe{m_appDir, "Work"};
+
+    const CliResult result = runCli("bogus\n2\n0\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+
+    const std::string mainTitle = clear + "========================================\nPassword Vault\n========================================\n";
+    const std::string folderListTitle = clear + "========================================\nOpen a folder\n========================================\n";
+
+    EXPECT_NE(result.output.find(mainTitle), std::string::npos);
+    EXPECT_NE(result.output.find(folderListTitle), std::string::npos);
+    // Initial menu, menu after invalid input, folder list, menu after going back.
+    EXPECT_EQ(countOccurrences(result.output, clear), 4u);
+}
+
+TEST_F(CliTest, ClearsTerminalAndKeepsOpenedFolderTitleOnTop)
+{
+    const std::string clear{"\x1b[2J\x1b[3J\x1b[H"};
+    Safe::Safe{m_appDir, "Work"};
+
+    const CliResult result = runCli("2\n1\ninvalid\n0\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+
+    const std::string folderTitle = clear + "========================================\nFolder: Work\n========================================\n";
+    // Shown once when opening and once more after the invalid option is rejected.
+    EXPECT_EQ(countOccurrences(result.output, folderTitle), 2u);
+    // Main menu, folder list, folder, folder redraw, main menu.
+    EXPECT_EQ(countOccurrences(result.output, clear), 5u);
+
+    // The action result appears on the redrawn screen, below the title and above the options.
+    const std::size_t noticePosition = result.output.find("Invalid option. Please choose a number from the menu.");
+    ASSERT_NE(noticePosition, std::string::npos);
+    EXPECT_NE(result.output.find("0. Go back (close folder)", noticePosition), std::string::npos);
+}
+
+TEST_F(CliTest, VaultShowsCreateAndOpenSafeOptions)
+{
+    Safe::Safe{m_appDir, "Work"};
+
+    const CliResult result = runCli("2\n1\n0\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("1. Create a new safe"), std::string::npos);
+    EXPECT_NE(result.output.find("2. Open a safe"), std::string::npos);
+    EXPECT_NE(result.output.find("0. Go back (close folder)"), std::string::npos);
+}
+
+TEST_F(CliTest, CreatesNewSafeInOpenedVault)
+{
+    Safe::Safe{m_appDir, "Work"};
+
+    const CliResult result = runCli("2\n1\n1\nPersonal.vt\npersonal-pass\npersonal-pass\n0\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    ASSERT_TRUE(fs::is_regular_file(m_appDir / "Work" / "Personal.vt"));
+    EXPECT_NE(result.output.find("Created safe [Personal.vt] in vault [Work]"), std::string::npos);
+    EXPECT_NE(result.output.find("Goodbye."), std::string::npos);
+
+    const Safe::SafeContents contents = Safe::SafeFile::load(m_appDir / "Work" / "Personal.vt", "personal-pass");
+    EXPECT_TRUE(contents.apps.empty());
+    EXPECT_THROW((void)Safe::SafeFile::load(m_appDir / "Work" / "Personal.vt", "wrong-pass"),
+        Safe::AuthenticationError);
+
+    std::ifstream in(m_appDir / "Work" / "Personal.vt", std::ios::binary);
+    const std::string fileText((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    EXPECT_NE(fileText.find("\"version\": 0.2"), std::string::npos);
+    EXPECT_EQ(fileText.find("personal-pass"), std::string::npos);
+}
+
+TEST_F(CliTest, RejectsEmptyPasswordWhenCreatingSafe)
+{
+    Safe::Safe{m_appDir, "Work"};
+
+    const CliResult result = runCli("2\n1\n1\nPersonal.vt\n\n0\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("Password cannot be empty."), std::string::npos);
+    EXPECT_FALSE(fs::exists(m_appDir / "Work" / "Personal.vt"));
+    EXPECT_TRUE(fs::is_empty(m_appDir / "Work"));
+}
+
+TEST_F(CliTest, CreatedSafeDoesNotOverwriteExistingContent)
+{
+    Safe::Safe work{m_appDir, "Work"};
+    work.createNewSafeFile("safe.vt", "original-pass");
+    {
+        std::ofstream out(work.vaultFile(), std::ios::binary | std::ios::trunc);
+        out << "keep-me";
+    }
+
+    const CliResult result = runCli("2\n1\n1\nsafe.vt\n0\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("already exists"), std::string::npos);
+    std::ifstream in(work.vaultFile(), std::ios::binary);
+    std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    EXPECT_EQ(content, "keep-me");
+}
+
+TEST_F(CliTest, RejectsInvalidSafeNames)
+{
+    Safe::Safe{m_appDir, "Work"};
+
+    const CliResult result = runCli(
+        "2\n1\n1\nnotes.txt\n1\nbad:name.vt\n1\n../escape.vt\n1\nCON.vt\n0\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_EQ(countOccurrences(result.output, "Invalid safe name"), 4u);
+    EXPECT_FALSE(fs::exists(m_appDir / "Work" / "notes.txt"));
+    EXPECT_FALSE(fs::exists(m_appDir / "Vault" / "escape.vt"));
+    EXPECT_FALSE(fs::exists(m_appDir / "escape.vt"));
+
+    std::vector<fs::path> files;
+    for (const auto& entry : fs::directory_iterator(m_appDir / "Work"))
+    {
+        files.push_back(entry.path().filename());
+    }
+    EXPECT_TRUE(files.empty());
+}
+
+TEST_F(CliTest, OpenSafeInEmptyVaultInformsUser)
+{
+    Safe::Safe{m_appDir, "Work"};
+
+    const CliResult result = runCli("2\n1\n2\n0\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("No safes exist yet in vault [Work]. Create a new safe first."),
+        std::string::npos);
+    EXPECT_NE(result.output.find("Goodbye."), std::string::npos);
+}
+
+TEST_F(CliTest, CreatesFirstSafeInNewlyCreatedVault)
+{
+    const CliResult result = runCli(
+        "1\nWork\n2\n1\n1\nPersonal.vt\npersonal-pass\npersonal-pass\n2\n1\npersonal-pass\n0\n0\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    ASSERT_TRUE(fs::is_regular_file(m_appDir / "Work" / "Personal.vt"));
+    EXPECT_NE(result.output.find("Created vault folder [Work]"), std::string::npos);
+    EXPECT_NE(result.output.find("Created safe [Personal.vt] in vault [Work]"), std::string::npos);
+    EXPECT_NE(result.output.find("Folder: Work > Safe: Personal.vt"), std::string::npos);
+    EXPECT_NE(result.output.find("Goodbye."), std::string::npos);
+
+    const Safe::SafeContents contents = Safe::SafeFile::load(m_appDir / "Work" / "Personal.vt", "personal-pass");
+    EXPECT_TRUE(contents.apps.empty());
+}
+
+TEST_F(CliTest, OpensExistingSafeAndShowsVaultAndSafeNames)
+{
+    const std::string clear{"\x1b[2J\x1b[3J\x1b[H"};
+    Safe::Safe work{m_appDir, "Work"};
+    work.createNewSafeFile("Personal.vt", "personal-pass");
+    work.createNewSafeFile("safe.vt", "vault-pass");
+
+    const CliResult result = runCli("2\n1\n2\n1\npersonal-pass\n0\n0\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+
+    const std::string safeListTitle =
+        clear + "========================================\nFolder: Work > Open a safe\n========================================\n";
+    const std::string safeTitle =
+        clear + "========================================\nFolder: Work > Safe: Personal.vt\n========================================\n";
+
+    EXPECT_NE(result.output.find(safeListTitle), std::string::npos);
+    EXPECT_NE(result.output.find(safeTitle), std::string::npos);
+    EXPECT_NE(result.output.find("1. Personal.vt"), std::string::npos);
+    EXPECT_NE(result.output.find("2. safe.vt"), std::string::npos);
+    EXPECT_NE(result.output.find("0. Go back (close safe)"), std::string::npos);
+    EXPECT_NE(result.output.find("Goodbye."), std::string::npos);
+}
+
+TEST_F(CliTest, SafeListRejectsInvalidSelectionAndKeepsTitle)
+{
+    const std::string clear{"\x1b[2J\x1b[3J\x1b[H"};
+    Safe::Safe work{m_appDir, "Work"};
+    work.createNewSafeFile("safe.vt", "vault-pass");
+
+    const CliResult result = runCli("2\n1\n2\nbogus\n9\n0\n0\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_EQ(countOccurrences(result.output, "Invalid option"), 2u);
+
+    const std::string safeListTitle =
+        clear + "========================================\nFolder: Work > Open a safe\n========================================\n";
+    // Initial safe list plus one redraw for each invalid selection.
+    EXPECT_EQ(countOccurrences(result.output, safeListTitle), 3u);
+    EXPECT_EQ(result.output.find("Folder: Work > Safe:"), std::string::npos);
+    EXPECT_NE(result.output.find("Goodbye."), std::string::npos);
+}
+
+TEST_F(CliTest, GoingBackFromSafeReturnsToVaultFolder)
+{
+    Safe::Safe work{m_appDir, "Work"};
+    work.createNewSafeFile("safe.vt", "vault-pass");
+
+    const CliResult result = runCli("2\n1\n2\n1\nvault-pass\n0\n0\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+
+    const std::size_t safeTitlePosition = result.output.find("Folder: Work > Safe: safe.vt");
+    ASSERT_NE(safeTitlePosition, std::string::npos);
+    const std::size_t folderViewAfterSafe = result.output.find("0. Go back (close folder)", safeTitlePosition);
+    EXPECT_NE(folderViewAfterSafe, std::string::npos);
+    EXPECT_NE(result.output.find("Goodbye.", folderViewAfterSafe), std::string::npos);
+}
+
+TEST_F(CliTest, RequiresCorrectPasswordToOpenSafe)
+{
+    Safe::Safe work{m_appDir, "Work"};
+    work.createNewSafeFile("safe.vt", "vault-pass");
+
+    const CliResult result = runCli("2\n1\n2\n1\nwrong-pass\n1\nvault-pass\n0\n0\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+
+    const std::size_t wrongPasswordPosition = result.output.find("Incorrect password for safe [safe.vt]");
+    ASSERT_NE(wrongPasswordPosition, std::string::npos);
+    const std::size_t openedSafePosition = result.output.find("Folder: Work > Safe: safe.vt");
+    ASSERT_NE(openedSafePosition, std::string::npos);
+    EXPECT_LT(wrongPasswordPosition, openedSafePosition);
+    EXPECT_EQ(countOccurrences(result.output, "Folder: Work > Safe: safe.vt"), 1u);
+    EXPECT_NE(result.output.find("Goodbye."), std::string::npos);
+}
+
+TEST_F(CliTest, CannotOpenSafeWithWrongPassword)
+{
+    Safe::Safe work{m_appDir, "Work"};
+    work.createNewSafeFile("safe.vt", "vault-pass");
+
+    const CliResult result = runCli("2\n1\n2\n1\nwrong-pass\n0\n0\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("Incorrect password for safe [safe.vt]"), std::string::npos);
+    EXPECT_EQ(result.output.find("Folder: Work > Safe: safe.vt"), std::string::npos);
+    EXPECT_NE(result.output.find("Goodbye."), std::string::npos);
+}
+
+TEST_F(CliTest, CorruptedSafeFileShowsCouldNotOpenNotice)
+{
+    Safe::Safe work{m_appDir, "Work"};
+    work.createNewSafeFile("Broken.vt", "vault-pass");
+    {
+        std::ofstream out(work.vaultDir() / "Broken.vt", std::ios::binary | std::ios::trunc);
+        out << "not json";
+    }
+
+    const CliResult result = runCli("2\n1\n2\n1\nanything\n0\n0\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("Could not open safe [Broken.vt]"), std::string::npos);
+    EXPECT_EQ(result.output.find("Folder: Work > Safe: Broken.vt"), std::string::npos);
+    EXPECT_EQ(result.output.find("Incorrect password"), std::string::npos);
+    EXPECT_NE(result.output.find("Goodbye."), std::string::npos);
+}
+
+TEST_F(CliTest, ShowsPasswordStrengthOnlyWhenCreatingSafe)
+{
+    Safe::Safe work{m_appDir, "Work"};
+    work.createNewSafeFile("Strong.vt", "Abcdefgh123!x");
+
+    const CliResult result = runCli(
+        "2\n1\n1\nWeak.vt\n123\n123\n2\n1\nAbcdefgh123!x\n0\n0\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    ASSERT_TRUE(fs::is_regular_file(m_appDir / "Work" / "Weak.vt"));
+    EXPECT_NE(result.output.find("Created safe [Weak.vt] in vault [Work]"), std::string::npos);
+    EXPECT_NE(result.output.find("Folder: Work > Safe: Strong.vt"), std::string::npos);
+
+    // Weak password "123": short and only numbers.
+    const std::string weakLength = "Length: \x1b[31mWeak\x1b[0m (3 characters)";
+    const std::string weakContent = "Content: \x1b[31mWeak\x1b[0m (1/3 types: numbers)";
+    EXPECT_NE(result.output.find(weakLength), std::string::npos);
+    EXPECT_NE(result.output.find(weakContent), std::string::npos);
+
+    // Opening an existing safe with a strong password must not show strength.
+    const std::string strongLength = "Length: \x1b[32mGood\x1b[0m (13 characters)";
+    const std::string strongContent =
+        "Content: \x1b[32mStrong\x1b[0m (3/3 types: letters, numbers, symbols)";
+    EXPECT_EQ(result.output.find(strongLength), std::string::npos);
+    EXPECT_EQ(result.output.find(strongContent), std::string::npos);
+
+    // Only the initial new-password entry shows strength; confirmation and opening do not.
+    EXPECT_EQ(countOccurrences(result.output, "Length: "), 1u);
+    EXPECT_EQ(countOccurrences(result.output, "Content: "), 1u);
+
+    const std::size_t createPrompt = result.output.find("Enter a password for the new safe: ");
+    const std::size_t confirmPrompt = result.output.find("Confirm the password for the new safe: ");
+    const std::size_t openPrompt = result.output.find("Enter the password for safe [Strong.vt]: ");
+    ASSERT_NE(createPrompt, std::string::npos);
+    ASSERT_NE(confirmPrompt, std::string::npos);
+    ASSERT_NE(openPrompt, std::string::npos);
+
+    const std::size_t weakLengthPosition = result.output.find(weakLength);
+    const std::size_t weakContentPosition = result.output.find(weakContent);
+    EXPECT_LT(weakLengthPosition, weakContentPosition);
+    EXPECT_LT(weakContentPosition, createPrompt);
+    EXPECT_LT(createPrompt, confirmPrompt);
+    EXPECT_LT(confirmPrompt, openPrompt);
+    EXPECT_EQ(result.output.find("Length: ", createPrompt), std::string::npos);
+    EXPECT_EQ(result.output.find("Content: ", createPrompt), std::string::npos);
+
+    const Safe::SafeContents contents = Safe::SafeFile::load(m_appDir / "Work" / "Weak.vt", "123");
+    EXPECT_TRUE(contents.apps.empty());
+}
+
+TEST_F(CliTest, MismatchedPasswordsAskToRetryAndSucceed)
+{
+    Safe::Safe{m_appDir, "Work"};
+
+    const CliResult result = runCli(
+        "2\n1\n1\nRetry.vt\nfirst-pass\nsecond-pass\ny\nfirst-pass\nfirst-pass\n0\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    ASSERT_TRUE(fs::is_regular_file(m_appDir / "Work" / "Retry.vt"));
+    EXPECT_NE(result.output.find("Passwords do not match."), std::string::npos);
+    EXPECT_NE(result.output.find("Do you want to retry entering the password? (y/n): "),
+        std::string::npos);
+    EXPECT_NE(result.output.find("Created safe [Retry.vt] in vault [Work]"), std::string::npos);
+    EXPECT_NE(result.output.find("Goodbye."), std::string::npos);
+
+    // Each of the two attempts shows strength only for the initial entry, never confirmation.
+    EXPECT_EQ(countOccurrences(result.output, "Length: "), 2u);
+    EXPECT_EQ(countOccurrences(result.output, "Content: "), 2u);
+    EXPECT_EQ(countOccurrences(result.output, "Confirm the password for the new safe: "), 2u);
+
+    const Safe::SafeContents contents = Safe::SafeFile::load(m_appDir / "Work" / "Retry.vt", "first-pass");
+    EXPECT_TRUE(contents.apps.empty());
+    EXPECT_THROW((void)Safe::SafeFile::load(m_appDir / "Work" / "Retry.vt", "second-pass"),
+        Safe::AuthenticationError);
+}
+
+TEST_F(CliTest, MismatchedPasswordsDecliningRetryCancelsCreation)
+{
+    Safe::Safe{m_appDir, "Work"};
+
+    const CliResult result = runCli(
+        "2\n1\n1\nCancelled.vt\nfirst-pass\nsecond-pass\nn\n0\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_FALSE(fs::exists(m_appDir / "Work" / "Cancelled.vt"));
+    EXPECT_TRUE(fs::is_empty(m_appDir / "Work"));
+    EXPECT_NE(result.output.find("Passwords do not match."), std::string::npos);
+    EXPECT_NE(result.output.find("Safe [Cancelled.vt] was not created."), std::string::npos);
+    EXPECT_EQ(result.output.find("Created safe [Cancelled.vt]"), std::string::npos);
+    EXPECT_NE(result.output.find("Folder: Work"), std::string::npos);
+    EXPECT_NE(result.output.find("Goodbye."), std::string::npos);
+}
+
+TEST_F(CliTest, RetryPromptRejectsNonYesNoAnswers)
+{
+    Safe::Safe{m_appDir, "Work"};
+
+    const CliResult result = runCli(
+        "2\n1\n1\nCancelled.vt\nfirst-pass\nsecond-pass\nmaybe\nno\n0\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_FALSE(fs::exists(m_appDir / "Work" / "Cancelled.vt"));
+    EXPECT_NE(result.output.find("Please answer yes or no."), std::string::npos);
+    EXPECT_EQ(countOccurrences(result.output, "Do you want to retry entering the password? (y/n): "), 2u);
+    EXPECT_NE(result.output.find("Safe [Cancelled.vt] was not created."), std::string::npos);
+    EXPECT_NE(result.output.find("Goodbye."), std::string::npos);
+}
