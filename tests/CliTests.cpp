@@ -147,14 +147,20 @@ TEST_F(CliTest, ZeroOptionIsFirstInEveryMenu)
     ASSERT_NE(safeListOne, std::string::npos);
     EXPECT_LT(safeListZero, safeListOne);
 
-    // Opened safe menu: only 0. Go back (close safe), and 1 is no longer an option.
+    // Opened safe menu: 0. Go back (close safe) before 1. Check the safe app list and 2. Add a new app
     const std::size_t safeTitle = result.output.find("Folder: Work > Safe: safe.vt");
     ASSERT_NE(safeTitle, std::string::npos);
     const std::size_t safeMenuEnd = result.output.find("Choose an option: ", safeTitle);
     ASSERT_NE(safeMenuEnd, std::string::npos);
     const std::string safeMenuBlock = result.output.substr(safeTitle, safeMenuEnd - safeTitle);
-    EXPECT_NE(safeMenuBlock.find("0. Go back (close safe)"), std::string::npos);
-    EXPECT_EQ(safeMenuBlock.find("1. "), std::string::npos);
+    const std::size_t safeMenuZero = safeMenuBlock.find("0. Go back (close safe)");
+    const std::size_t safeMenuOne = safeMenuBlock.find("1. Check the safe app list");
+    const std::size_t safeMenuTwo = safeMenuBlock.find("2. Add a new app");
+    ASSERT_NE(safeMenuZero, std::string::npos);
+    ASSERT_NE(safeMenuOne, std::string::npos);
+    ASSERT_NE(safeMenuTwo, std::string::npos);
+    EXPECT_LT(safeMenuZero, safeMenuOne);
+    EXPECT_LT(safeMenuOne, safeMenuTwo);
 }
 
 TEST_F(CliTest, StartNewVaultWithDefaultNameCreatesEmptyBasicFolder)
@@ -665,4 +671,152 @@ TEST_F(CliTest, RetryPromptRejectsNonYesNoAnswers)
     EXPECT_EQ(countOccurrences(result.output, "Do you want to retry entering the password? (y/n): "), 2u);
     EXPECT_NE(result.output.find("Safe [Cancelled.vt] was not created."), std::string::npos);
     EXPECT_NE(result.output.find("Goodbye."), std::string::npos);
+}
+
+TEST_F(CliTest, OpenedSafeOffersAppListAndAddApp)
+{
+    Safe::Safe work{m_appDir, "Work"};
+    work.createNewSafeFile("safe.vt", "vault-pass");
+
+    const CliResult result = runCli(
+        "2\n1\n2\n1\nvault-pass\n"
+        "2\nGitHub\nalice\napp-pass-123\napp-pass-123\n"
+        "1\nbogus\n9\n1\nbogus\n0\n0\n"
+        "0\n0\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("1. Check the safe app list"), std::string::npos);
+    EXPECT_NE(result.output.find("2. Add a new app"), std::string::npos);
+    EXPECT_NE(result.output.find("Enter a password for app [GitHub]: "), std::string::npos);
+    EXPECT_NE(result.output.find("Confirm the password for app [GitHub]: "), std::string::npos);
+    EXPECT_NE(result.output.find("Added app [GitHub] to safe [safe.vt]"), std::string::npos);
+
+    // App list screen keeps the folder and safe names in the title and lists the app.
+    const std::string clear{"\x1b[2J\x1b[3J\x1b[H"};
+    const std::string appListTitle =
+        clear + "========================================\nFolder: Work > Safe: safe.vt > App list\n========================================\n";
+    EXPECT_NE(result.output.find(appListTitle), std::string::npos);
+    EXPECT_NE(result.output.find("1. GitHub"), std::string::npos);
+
+    // Opening the app shows its username and password with a flush-left Go back option first.
+    const std::string appEntryTitle =
+        clear + "========================================\nFolder: Work > Safe: safe.vt > App: GitHub\n========================================\n";
+    const std::size_t appEntryPosition = result.output.find(appEntryTitle);
+    ASSERT_NE(appEntryPosition, std::string::npos);
+    EXPECT_NE(result.output.find("Username: alice", appEntryPosition), std::string::npos);
+    EXPECT_NE(result.output.find("Password: app-pass-123", appEntryPosition), std::string::npos);
+    const std::size_t appEntryEnd = result.output.find("Choose an option: ", appEntryPosition);
+    ASSERT_NE(appEntryEnd, std::string::npos);
+    const std::string appEntryBlock = result.output.substr(appEntryPosition, appEntryEnd - appEntryPosition);
+    EXPECT_NE(appEntryBlock.find("\n0. Go back\n"), std::string::npos);
+    EXPECT_EQ(appEntryBlock.find("  0. Go back"), std::string::npos);
+
+    // Invalid selections on the app list and the app entry screen are rejected.
+    EXPECT_EQ(countOccurrences(result.output, "Invalid option"), 3u);
+
+    // Strength is shown only when creating the new app password, not for confirmation
+    // and not when opening the safe.
+    EXPECT_EQ(countOccurrences(result.output, "Length: "), 1u);
+    EXPECT_EQ(countOccurrences(result.output, "Content: "), 1u);
+
+    const Safe::SafeContents contents = Safe::SafeFile::load(m_appDir / "Work" / "safe.vt", "vault-pass");
+    ASSERT_EQ(contents.apps.size(), 1u);
+    ASSERT_TRUE(contents.apps.contains("GitHub"));
+    EXPECT_EQ(contents.apps.at("GitHub").username, "alice");
+    EXPECT_EQ(contents.apps.at("GitHub").password, "app-pass-123");
+
+    // The added credentials are saved encrypted, not in plaintext.
+    std::ifstream in(m_appDir / "Work" / "safe.vt", std::ios::binary);
+    const std::string fileText((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    EXPECT_EQ(fileText.find("app-pass-123"), std::string::npos);
+    EXPECT_EQ(fileText.find("alice"), std::string::npos);
+}
+
+TEST_F(CliTest, CheckingEmptyAppListShowsNotice)
+{
+    Safe::Safe work{m_appDir, "Work"};
+    work.createNewSafeFile("safe.vt", "vault-pass");
+
+    const CliResult result = runCli("2\n1\n2\n1\nvault-pass\n1\n0\n0\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("Safe [safe.vt] has no apps yet."), std::string::npos);
+    EXPECT_EQ(result.output.find("App list"), std::string::npos);
+    EXPECT_NE(result.output.find("Goodbye."), std::string::npos);
+}
+
+TEST_F(CliTest, AddingAppRejectsEmptyOrDuplicateFields)
+{
+    Safe::Safe work{m_appDir, "Work"};
+    Safe::SafeContents initial;
+    initial.apps["GitHub"] = {"alice", "hunter2"};
+    Safe::SafeFile::save(work.vaultDir() / "safe.vt", initial, "vault-pass");
+
+    const CliResult result = runCli(
+        "2\n1\n2\n1\nvault-pass\n"
+        "2\n\n"
+        "2\nGitHub\n"
+        "2\nGitLab\n\n"
+        "2\nBitbucket\nbob\n\n"
+        "0\n0\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("App name cannot be empty."), std::string::npos);
+    EXPECT_NE(result.output.find("An app named [GitHub] already exists in safe [safe.vt]"), std::string::npos);
+    EXPECT_NE(result.output.find("Username cannot be empty."), std::string::npos);
+    EXPECT_NE(result.output.find("Password cannot be empty."), std::string::npos);
+    EXPECT_EQ(result.output.find("Added app"), std::string::npos);
+
+    const Safe::SafeContents contents = Safe::SafeFile::load(m_appDir / "Work" / "safe.vt", "vault-pass");
+    EXPECT_EQ(contents.apps.size(), 1u);
+    EXPECT_EQ(contents.apps.at("GitHub"), (Safe::AppEntry{"alice", "hunter2"}));
+}
+
+TEST_F(CliTest, MismatchedAppPasswordsAskToRetryAndSucceed)
+{
+    Safe::Safe work{m_appDir, "Work"};
+    work.createNewSafeFile("safe.vt", "vault-pass");
+
+    const CliResult result = runCli(
+        "2\n1\n2\n1\nvault-pass\n"
+        "2\nGitHub\nalice\nfirst-pass\nsecond-pass\ny\ncorrect-pass\ncorrect-pass\n"
+        "0\n0\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("Passwords do not match."), std::string::npos);
+    EXPECT_NE(result.output.find("Do you want to retry entering the password? (y/n): "),
+        std::string::npos);
+    EXPECT_NE(result.output.find("Added app [GitHub] to safe [safe.vt]"), std::string::npos);
+
+    // Strength is shown for each initial entry attempt, never for confirmations.
+    EXPECT_EQ(countOccurrences(result.output, "Length: "), 2u);
+    EXPECT_EQ(countOccurrences(result.output, "Content: "), 2u);
+    EXPECT_EQ(countOccurrences(result.output, "Enter a password for app [GitHub]: "), 2u);
+    EXPECT_EQ(countOccurrences(result.output, "Confirm the password for app [GitHub]: "), 2u);
+
+    const Safe::SafeContents contents = Safe::SafeFile::load(m_appDir / "Work" / "safe.vt", "vault-pass");
+    ASSERT_EQ(contents.apps.size(), 1u);
+    EXPECT_EQ(contents.apps.at("GitHub"), (Safe::AppEntry{"alice", "correct-pass"}));
+}
+
+TEST_F(CliTest, MismatchedAppPasswordsDecliningRetryDoesNotAddApp)
+{
+    Safe::Safe work{m_appDir, "Work"};
+    work.createNewSafeFile("safe.vt", "vault-pass");
+
+    const CliResult result = runCli(
+        "2\n1\n2\n1\nvault-pass\n"
+        "2\nGitHub\nalice\nfirst-pass\nsecond-pass\nmaybe\nno\n"
+        "0\n0\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("Passwords do not match."), std::string::npos);
+    EXPECT_NE(result.output.find("Please answer yes or no."), std::string::npos);
+    EXPECT_EQ(countOccurrences(result.output, "Do you want to retry entering the password? (y/n): "), 2u);
+    EXPECT_NE(result.output.find("Passwords do not match. App [GitHub] was not added to safe [safe.vt]."),
+        std::string::npos);
+    EXPECT_EQ(result.output.find("Added app"), std::string::npos);
+
+    const Safe::SafeContents contents = Safe::SafeFile::load(m_appDir / "Work" / "safe.vt", "vault-pass");
+    EXPECT_TRUE(contents.apps.empty());
 }

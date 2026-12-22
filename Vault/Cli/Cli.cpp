@@ -457,9 +457,10 @@ namespace Cli
                 return;
             }
 
+            Safe::SafeContents contents;
             try
             {
-                (void)Safe::SafeFile::load(safePath, password);
+                contents = Safe::SafeFile::load(safePath, password);
             }
             catch (const Safe::AuthenticationError&)
             {
@@ -472,14 +473,15 @@ namespace Cli
                 continue;
             }
 
-            runOpenedSafe(vaultPath, safePath);
+            runOpenedSafe(vaultPath, safePath, password, contents);
 
             // Going back from an opened safe closes it and returns to the vault folder.
             return;
         }
     }
 
-    void Cli::runOpenedSafe(const std::filesystem::path& vaultPath, const std::filesystem::path& safePath)
+    void Cli::runOpenedSafe(const std::filesystem::path& vaultPath, const std::filesystem::path& safePath,
+        const std::string& safePassword, Safe::SafeContents& contents)
     {
         const std::string title = "Folder: " + vaultPath.filename().string() +
             " > Safe: " + safePath.filename().string();
@@ -491,6 +493,111 @@ namespace Cli
             drawNotice();
 
             m_out << "  0. Go back (close safe)\n";
+            m_out << "  1. Check the safe app list\n";
+            m_out << "  2. Add a new app\n";
+            m_out << "Choose an option: ";
+
+            int choice = -1;
+            const InputStatus status = readNumber(choice);
+            if (status == InputStatus::EndOfInput)
+            {
+                return;
+            }
+            if (status == InputStatus::Invalid)
+            {
+                m_notice = "Invalid option. Please choose a number from the menu.";
+                continue;
+            }
+
+            switch (choice)
+            {
+            case 0:
+                return;
+            case 1:
+                showAppList(vaultPath, safePath, contents);
+                break;
+            case 2:
+                addAppToSafe(safePath, safePassword, contents);
+                break;
+            default:
+                m_notice = "Invalid option. Please choose a number from the menu.";
+                break;
+            }
+        }
+    }
+
+    void Cli::showAppList(const std::filesystem::path& vaultPath, const std::filesystem::path& safePath,
+        const Safe::SafeContents& contents)
+    {
+        const std::string safeName = safePath.filename().string();
+        const std::string listTitle = "Folder: " + vaultPath.filename().string() +
+            " > Safe: " + safeName + " > App list";
+
+        if (contents.apps.empty())
+        {
+            m_notice = "Safe [" + safeName + "] has no apps yet.";
+            return;
+        }
+
+        while (!m_endOfInput)
+        {
+            clearScreen();
+            drawTitle(listTitle);
+            drawNotice();
+
+            std::vector<std::string> appNames;
+            appNames.reserve(contents.apps.size());
+            for (const auto& [appName, entry] : contents.apps)
+            {
+                (void)entry;
+                appNames.push_back(appName);
+            }
+
+            m_out << "Apps in safe [" << safeName << "]:\n";
+            m_out << "  0. Go back\n";
+            for (std::size_t index = 0; index < appNames.size(); ++index)
+            {
+                m_out << "  " << (index + 1) << ". " << appNames[index] << "\n";
+            }
+            m_out << "Select an app: ";
+
+            int choice = -1;
+            const InputStatus status = readNumber(choice);
+            if (status == InputStatus::EndOfInput)
+            {
+                return;
+            }
+            if (status == InputStatus::Invalid || choice < 0 || choice > static_cast<int>(appNames.size()))
+            {
+                m_notice = "Invalid option. Please choose a number from the list.";
+                continue;
+            }
+            if (choice == 0)
+            {
+                return;
+            }
+
+            const std::string& appName = appNames[static_cast<std::size_t>(choice - 1)];
+            showAppEntry(vaultPath, safePath, appName, contents.apps.at(appName));
+        }
+    }
+
+    void Cli::showAppEntry(const std::filesystem::path& vaultPath, const std::filesystem::path& safePath,
+        const std::string& appName, const Safe::AppEntry& entry)
+    {
+        const std::string title = "Folder: " + vaultPath.filename().string() +
+            " > Safe: " + safePath.filename().string() + " > App: " + appName;
+
+        while (!m_endOfInput)
+        {
+            clearScreen();
+            drawTitle(title);
+            drawNotice();
+
+            m_out << "App: " << appName << "\n";
+            m_out << "Username: " << entry.username << "\n";
+            m_out << "Password: " << entry.password << "\n\n";
+            m_out << "0. Go back\n";
             m_out << "Choose an option: ";
 
             int choice = -1;
@@ -505,6 +612,130 @@ namespace Cli
             }
 
             m_notice = "Invalid option. Please choose a number from the menu.";
+        }
+    }
+
+    void Cli::addAppToSafe(const std::filesystem::path& safePath, const std::string& safePassword,
+        Safe::SafeContents& contents)
+    {
+        const std::string safeName = safePath.filename().string();
+
+        m_out << "\nEnter a name for the new app: ";
+        m_out.flush();
+
+        std::string appName;
+        if (!std::getline(m_in, appName))
+        {
+            m_endOfInput = true;
+            return;
+        }
+
+        appName = trim(appName);
+        if (appName.empty())
+        {
+            m_notice = "App name cannot be empty.";
+            return;
+        }
+        if (contents.apps.contains(appName))
+        {
+            m_notice = "An app named [" + appName + "] already exists in safe [" + safeName + "]";
+            return;
+        }
+
+        m_out << "Enter the username for app [" << appName << "]: ";
+        m_out.flush();
+
+        std::string username;
+        if (!std::getline(m_in, username))
+        {
+            m_endOfInput = true;
+            return;
+        }
+
+        username = trim(username);
+        if (username.empty())
+        {
+            m_notice = "Username cannot be empty.";
+            return;
+        }
+
+        for (;;)
+        {
+            std::string appPassword;
+            if (!promptPassword("Enter a password for app [" + appName + "]: ", appPassword))
+            {
+                if (!m_endOfInput)
+                {
+                    m_notice = "Password entry cancelled.";
+                }
+                return;
+            }
+            if (appPassword.empty())
+            {
+                m_notice = "Password cannot be empty.";
+                return;
+            }
+
+            std::string confirmation;
+            if (!promptPassword("Confirm the password for app [" + appName + "]: ", confirmation, false))
+            {
+                if (!m_endOfInput)
+                {
+                    m_notice = "Password entry cancelled.";
+                }
+                return;
+            }
+
+            if (appPassword == confirmation)
+            {
+                try
+                {
+                    Safe::SafeContents updated = contents;
+                    updated.apps[appName] = Safe::AppEntry{username, appPassword};
+                    Safe::SafeFile::save(safePath, updated, safePassword);
+                    contents = std::move(updated);
+                    m_notice = "Added app [" + appName + "] to safe [" + safeName + "]";
+                }
+                catch (const std::exception& error)
+                {
+                    m_notice = std::string("Could not add app: ") + error.what();
+                }
+                return;
+            }
+
+            m_out << "\nPasswords do not match.\n";
+            for (;;)
+            {
+                m_out << "Do you want to retry entering the password? (y/n): ";
+                m_out.flush();
+
+                std::string answer;
+                if (!std::getline(m_in, answer))
+                {
+                    m_endOfInput = true;
+                    return;
+                }
+
+                answer = trim(answer);
+                std::transform(answer.begin(), answer.end(), answer.begin(),
+                    [](unsigned char character)
+                    {
+                        return static_cast<char>(std::tolower(character));
+                    });
+
+                if (answer == "y" || answer == "yes")
+                {
+                    break;
+                }
+                if (answer == "n" || answer == "no" || answer.empty())
+                {
+                    m_notice = "Passwords do not match. App [" + appName +
+                        "] was not added to safe [" + safeName + "].";
+                    return;
+                }
+
+                m_out << "Please answer yes or no.\n";
+            }
         }
     }
 

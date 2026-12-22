@@ -5,6 +5,8 @@
 #include <string>
 #include <string_view>
 
+#include "SafeFile.h"
+
 namespace Cli
 {
     class Cli
@@ -45,7 +47,14 @@ namespace Cli
         void runOpenedFolder(const std::filesystem::path& folderPath);
         void createSafeInVault(const std::filesystem::path& vaultPath);
         void openSafeMenu(const std::filesystem::path& vaultPath);
-        void runOpenedSafe(const std::filesystem::path& vaultPath, const std::filesystem::path& safePath);
+        void runOpenedSafe(const std::filesystem::path& vaultPath, const std::filesystem::path& safePath,
+            const std::string& safePassword, Safe::SafeContents& contents);
+        void showAppList(const std::filesystem::path& vaultPath, const std::filesystem::path& safePath,
+            const Safe::SafeContents& contents);
+        void showAppEntry(const std::filesystem::path& vaultPath, const std::filesystem::path& safePath,
+            const std::string& appName, const Safe::AppEntry& entry);
+        void addAppToSafe(const std::filesystem::path& safePath, const std::string& safePassword,
+            Safe::SafeContents& contents);
 
         static std::string trim(const std::string& text);
     };
