@@ -1,0 +1,39 @@
+# CMake build output and presets
+/build/
+/out/
+/cmake-build-*/
+CMakeFiles/
+CMakeUserPresets.json
+
+# IDE / editor configuration (machine-specific compiler paths)
+.vs/
+.vscode/
+C_bin/
+.idea/
+
+# Compiler and linker artifacts
+*.exe
+*.obj
+*.o
+*.a
+*.lib
+*.dll
+*.pdb
+*.ilk
+*.exp
+*.idb
+*.out
+
+# Local password vault files
+*.vt
+
+# Tool caches
+.cache/
+compile_commands.json
+
+# OS and editor junk
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
+*~
