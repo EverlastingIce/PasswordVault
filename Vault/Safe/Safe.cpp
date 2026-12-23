@@ -21,44 +21,41 @@
 
 namespace Safe
 {
-    namespace
+    static bool hasInvalidNameCharacters(const std::string& name)
     {
-        bool hasInvalidNameCharacters(const std::string& name)
+        constexpr std::string_view invalidCharacters{"<>:\"/\\|?*"};
+        for (const char character : name)
         {
-            constexpr std::string_view invalidCharacters{"<>:\"/\\|?*"};
-            for (const char character : name)
+            const auto unsignedCharacter = static_cast<unsigned char>(character);
+            if (unsignedCharacter < 0x20 || invalidCharacters.find(character) != std::string_view::npos)
             {
-                const auto unsignedCharacter = static_cast<unsigned char>(character);
-                if (unsignedCharacter < 0x20 || invalidCharacters.find(character) != std::string_view::npos)
-                {
-                    return true;
-                }
+                return true;
             }
-            return false;
         }
+        return false;
+    }
 
-        bool isReservedDeviceName(const std::string& name)
+    static bool isReservedDeviceName(const std::string& name)
+    {
+        std::string baseName = name;
+        const auto dotPosition = baseName.find('.');
+        if (dotPosition != std::string::npos)
         {
-            std::string baseName = name;
-            const auto dotPosition = baseName.find('.');
-            if (dotPosition != std::string::npos)
-            {
-                baseName.resize(dotPosition);
-            }
-            std::transform(baseName.begin(), baseName.end(), baseName.begin(),
-                [](unsigned char character) { return static_cast<char>(std::toupper(character)); });
-
-            constexpr std::array<std::string_view, 4> reservedNames{"CON", "PRN", "AUX", "NUL"};
-            for (const std::string_view reserved : reservedNames)
-            {
-                if (baseName == reserved)
-                {
-                    return true;
-                }
-            }
-            return baseName.size() == 4 && (baseName.rfind("COM", 0) == 0 || baseName.rfind("LPT", 0) == 0) &&
-                baseName[3] >= '1' && baseName[3] <= '9';
+            baseName.resize(dotPosition);
         }
+        std::transform(baseName.begin(), baseName.end(), baseName.begin(),
+            [](unsigned char character) { return static_cast<char>(std::toupper(character)); });
+
+        constexpr std::array<std::string_view, 4> reservedNames{"CON", "PRN", "AUX", "NUL"};
+        for (const std::string_view reserved : reservedNames)
+        {
+            if (baseName == reserved)
+            {
+                return true;
+            }
+        }
+        return baseName.size() == 4 && (baseName.rfind("COM", 0) == 0 || baseName.rfind("LPT", 0) == 0) &&
+            baseName[3] >= '1' && baseName[3] <= '9';
     }
 
     Safe::Safe() : Safe(getExecutableDirectory()) {}

@@ -13,21 +13,18 @@
 #endif
 #include <windows.h>
 
-namespace
+static void enableAnsiEscapes()
 {
-    void enableAnsiEscapes()
+    const HANDLE outputHandle = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (outputHandle == nullptr || outputHandle == INVALID_HANDLE_VALUE)
     {
-        const HANDLE outputHandle = GetStdHandle(STD_OUTPUT_HANDLE);
-        if (outputHandle == nullptr || outputHandle == INVALID_HANDLE_VALUE)
-        {
-            return;
-        }
+        return;
+    }
 
-        DWORD mode = 0;
-        if (GetConsoleMode(outputHandle, &mode))
-        {
-            SetConsoleMode(outputHandle, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
-        }
+    DWORD mode = 0;
+    if (GetConsoleMode(outputHandle, &mode))
+    {
+        SetConsoleMode(outputHandle, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
     }
 }
 #endif

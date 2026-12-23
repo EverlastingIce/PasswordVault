@@ -33,36 +33,33 @@
 
 namespace Cli
 {
-    namespace
-    {
-        // Clears the visible screen and scrollback, then moves the cursor home.
-        constexpr std::string_view CLEAR_SCREEN_SEQUENCE{"\x1b[2J\x1b[3J\x1b[H"};
-        // DECSC/DECRC save and restore the cursor without clearing or scrolling.
-        constexpr std::string_view SAVE_CURSOR{"\x1b" "7"};
-        constexpr std::string_view RESTORE_CURSOR{"\x1b" "8"};
-        constexpr std::string_view ERASE_LINE{"\x1b[2K"};
-        constexpr std::string_view ERASE_TO_LINE_END{"\x1b[K"};
-        // The strength meter always occupies exactly two rows above the prompt.
-        constexpr std::string_view MOVE_UP_TWO_LINES{"\x1b[2A"};
+    // Clears the visible screen and scrollback, then moves the cursor home.
+    constexpr std::string_view CLEAR_SCREEN_SEQUENCE{"\x1b[2J\x1b[3J\x1b[H"};
+    // DECSC/DECRC save and restore the cursor without clearing or scrolling.
+    constexpr std::string_view SAVE_CURSOR{"\x1b" "7"};
+    constexpr std::string_view RESTORE_CURSOR{"\x1b" "8"};
+    constexpr std::string_view ERASE_LINE{"\x1b[2K"};
+    constexpr std::string_view ERASE_TO_LINE_END{"\x1b[K"};
+    // The strength meter always occupies exactly two rows above the prompt.
+    constexpr std::string_view MOVE_UP_TWO_LINES{"\x1b[2A"};
 
 #ifdef _WIN32
-        std::size_t consoleColumns()
+    static std::size_t consoleColumns()
+    {
+        CONSOLE_SCREEN_BUFFER_INFO info{};
+        const HANDLE handle = GetStdHandle(STD_OUTPUT_HANDLE);
+        if (handle != nullptr && handle != INVALID_HANDLE_VALUE &&
+            GetConsoleScreenBufferInfo(handle, &info))
         {
-            CONSOLE_SCREEN_BUFFER_INFO info{};
-            const HANDLE handle = GetStdHandle(STD_OUTPUT_HANDLE);
-            if (handle != nullptr && handle != INVALID_HANDLE_VALUE &&
-                GetConsoleScreenBufferInfo(handle, &info))
+            const int width = info.srWindow.Right - info.srWindow.Left + 1;
+            if (width > 0)
             {
-                const int width = info.srWindow.Right - info.srWindow.Left + 1;
-                if (width > 0)
-                {
-                    return static_cast<std::size_t>(width);
-                }
+                return static_cast<std::size_t>(width);
             }
-            return 80;
         }
-#endif
+        return 80;
     }
+#endif
 
     Cli::Cli(std::istream& input, std::ostream& output, std::filesystem::path appDir)
         : m_in(input), m_out(output), m_appDir(std::move(appDir))

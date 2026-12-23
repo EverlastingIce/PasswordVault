@@ -7,53 +7,50 @@
 
 namespace Cli
 {
-    namespace
+    constexpr std::string_view COLOR_RESET{"\x1b[0m"};
+    constexpr std::string_view COLOR_RED{"\x1b[31m"};
+    constexpr std::string_view COLOR_YELLOW{"\x1b[33m"};
+    constexpr std::string_view COLOR_GREEN{"\x1b[32m"};
+
+    static std::string_view colorFor(StrengthLevel level)
     {
-        constexpr std::string_view COLOR_RESET{"\x1b[0m"};
-        constexpr std::string_view COLOR_RED{"\x1b[31m"};
-        constexpr std::string_view COLOR_YELLOW{"\x1b[33m"};
-        constexpr std::string_view COLOR_GREEN{"\x1b[32m"};
-
-        std::string_view colorFor(StrengthLevel level)
+        switch (level)
         {
-            switch (level)
-            {
-            case StrengthLevel::Weak:
-                return COLOR_RED;
-            case StrengthLevel::Medium:
-                return COLOR_YELLOW;
-            case StrengthLevel::Strong:
-                return COLOR_GREEN;
-            }
-            return {};
+        case StrengthLevel::Weak:
+            return COLOR_RED;
+        case StrengthLevel::Medium:
+            return COLOR_YELLOW;
+        case StrengthLevel::Strong:
+            return COLOR_GREEN;
         }
+        return {};
+    }
 
-        std::string_view levelLabel(StrengthLevel level)
+    static std::string_view levelLabel(StrengthLevel level)
+    {
+        switch (level)
         {
-            switch (level)
-            {
-            case StrengthLevel::Weak:
-                return "Weak";
-            case StrengthLevel::Medium:
-                return "Medium";
-            case StrengthLevel::Strong:
-                return "Strong";
-            }
-            return {};
+        case StrengthLevel::Weak:
+            return "Weak";
+        case StrengthLevel::Medium:
+            return "Medium";
+        case StrengthLevel::Strong:
+            return "Strong";
         }
+        return {};
+    }
 
-        StrengthLevel classifyCategoryCount(std::size_t categoryCount)
+    static StrengthLevel classifyCategoryCount(std::size_t categoryCount)
+    {
+        if (categoryCount >= 3)
         {
-            if (categoryCount >= 3)
-            {
-                return StrengthLevel::Strong;
-            }
-            if (categoryCount == 2)
-            {
-                return StrengthLevel::Medium;
-            }
-            return StrengthLevel::Weak;
+            return StrengthLevel::Strong;
         }
+        if (categoryCount == 2)
+        {
+            return StrengthLevel::Medium;
+        }
+        return StrengthLevel::Weak;
     }
 
     PasswordStrength evaluatePasswordStrength(std::string_view password)
