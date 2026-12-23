@@ -28,6 +28,7 @@
 #endif
 
 #include "PasswordStrength.h"
+#include "PasswordStrengthDisplay.h"
 #include "Safe.h"
 #include "SafeFile.h"
 
@@ -759,7 +760,7 @@ namespace Cli
             {
                 // Draw the initial strength rows above the prompt so the prompt line
                 // stays last and typing happens directly after the colon.
-                const PasswordStrength initial = evaluatePasswordStrength(password);
+                const Core::PasswordStrength initial = Core::evaluatePasswordStrength(password);
                 m_out << '\n'
                       << formatLengthStrength(initial) << '\n'
                       << formatContentStrength(initial) << '\n'
@@ -786,7 +787,7 @@ namespace Cli
         password = std::move(line);
         if (showStrength)
         {
-            const PasswordStrength strength = evaluatePasswordStrength(password);
+            const Core::PasswordStrength strength = Core::evaluatePasswordStrength(password);
             // Non-interactive streams cannot redraw in place, so emit the final
             // strength rows above the prompt to match the interactive layout.
             m_out << '\n'
@@ -837,7 +838,7 @@ namespace Cli
 
             if (showStrength)
             {
-                const PasswordStrength strength = evaluatePasswordStrength(password);
+                const Core::PasswordStrength strength = Core::evaluatePasswordStrength(password);
                 m_out << RESTORE_CURSOR << '\r' << MOVE_UP_TWO_LINES
                       << ERASE_LINE << formatLengthStrength(strength) << '\n'
                       << ERASE_LINE << formatContentStrength(strength)

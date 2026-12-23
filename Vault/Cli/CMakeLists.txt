@@ -1,3 +1,3 @@
-add_library(Cli Cli.cpp PasswordStrength.cpp)
+add_library(Cli Cli.cpp PasswordStrengthDisplay.cpp)
 target_include_directories(Cli PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(Cli PUBLIC Safe)
+target_link_libraries(Cli PUBLIC Safe Core)

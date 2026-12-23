@@ -1,6 +1,5 @@
-#include "PasswordStrength.h"
+#include "PasswordStrengthDisplay.h"
 
-#include <cctype>
 #include <sstream>
 #include <string_view>
 #include <vector>
@@ -13,97 +12,40 @@ namespace Cli
     constexpr std::string_view COLOR_GREEN{"\x1b[32m"};
 
     ////////////////////////////////////////////////////////////////////////////////
-    static std::string_view colorFor(StrengthLevel level)
+    static std::string_view colorFor(Core::StrengthLevel level)
     {
         switch (level)
         {
-        case StrengthLevel::Weak:
+        case Core::StrengthLevel::Weak:
             return COLOR_RED;
-        case StrengthLevel::Medium:
+        case Core::StrengthLevel::Medium:
             return COLOR_YELLOW;
-        case StrengthLevel::Strong:
+        case Core::StrengthLevel::Strong:
             return COLOR_GREEN;
         }
         return {};
     }
 
     ////////////////////////////////////////////////////////////////////////////////
-    static std::string_view levelLabel(StrengthLevel level)
+    static std::string_view levelLabel(Core::StrengthLevel level)
     {
         switch (level)
         {
-        case StrengthLevel::Weak:
+        case Core::StrengthLevel::Weak:
             return "Weak";
-        case StrengthLevel::Medium:
+        case Core::StrengthLevel::Medium:
             return "Medium";
-        case StrengthLevel::Strong:
+        case Core::StrengthLevel::Strong:
             return "Strong";
         }
         return {};
     }
 
     ////////////////////////////////////////////////////////////////////////////////
-    static StrengthLevel classifyCategoryCount(std::size_t categoryCount)
-    {
-        if (categoryCount >= 3)
-        {
-            return StrengthLevel::Strong;
-        }
-        if (categoryCount == 2)
-        {
-            return StrengthLevel::Medium;
-        }
-        return StrengthLevel::Weak;
-    }
-
-    ////////////////////////////////////////////////////////////////////////////////
-    PasswordStrength evaluatePasswordStrength(std::string_view password)
-    {
-        PasswordStrength strength;
-        strength.length = password.size();
-
-        if (strength.length < 8)
-        {
-            strength.lengthLevel = StrengthLevel::Weak;
-        }
-        else if (strength.length <= 12)
-        {
-            strength.lengthLevel = StrengthLevel::Medium;
-        }
-        else
-        {
-            strength.lengthLevel = StrengthLevel::Strong;
-        }
-
-        for (const char character : password)
-        {
-            const unsigned char byte = static_cast<unsigned char>(character);
-            if (std::isalpha(byte) != 0)
-            {
-                strength.hasLetters = true;
-            }
-            else if (std::isdigit(byte) != 0)
-            {
-                strength.hasNumbers = true;
-            }
-            else
-            {
-                strength.hasSymbols = true;
-            }
-        }
-
-        strength.categoryCount = static_cast<std::size_t>(strength.hasLetters) +
-            static_cast<std::size_t>(strength.hasNumbers) +
-            static_cast<std::size_t>(strength.hasSymbols);
-        strength.contentLevel = classifyCategoryCount(strength.categoryCount);
-        return strength;
-    }
-
-    ////////////////////////////////////////////////////////////////////////////////
-    std::string formatLengthStrength(const PasswordStrength& strength)
+    std::string formatLengthStrength(const Core::PasswordStrength& strength)
     {
         std::string_view label = levelLabel(strength.lengthLevel);
-        if (strength.lengthLevel == StrengthLevel::Strong)
+        if (strength.lengthLevel == Core::StrengthLevel::Strong)
         {
             label = "Good";
         }
@@ -115,7 +57,7 @@ namespace Cli
     }
 
     ////////////////////////////////////////////////////////////////////////////////
-    std::string formatContentStrength(const PasswordStrength& strength)
+    std::string formatContentStrength(const Core::PasswordStrength& strength)
     {
         std::vector<std::string_view> categories;
         if (strength.hasLetters)
