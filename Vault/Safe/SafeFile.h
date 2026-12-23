@@ -34,7 +34,7 @@ namespace Safe
     {
     public:
         static constexpr double CURRENT_VERSION{0.2};
-        static constexpr std::uint32_t DEFAULT_MEMORY_KIB{64 * 1024};
+        static constexpr std::uint32_t DEFAULT_MEMORY_KIB{256 * 1024};
         static constexpr std::uint32_t DEFAULT_ITERATIONS{3};
         static constexpr std::uint32_t DEFAULT_PARALLELISM{1};
 

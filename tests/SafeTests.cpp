@@ -342,7 +342,7 @@ TEST_F(SafeTest, EncryptsSafeFileAsVersionedEnvelopeWithoutPlaintext)
     ASSERT_TRUE(document.at("kdf").is_object());
     EXPECT_EQ(document.at("kdf").at("algorithm"), "argon2id");
     EXPECT_EQ(document.at("kdf").at("salt").get<std::string>().size(), 24u);
-    EXPECT_EQ(document.at("kdf").at("memoryKiB"), 65536);
+    EXPECT_EQ(document.at("kdf").at("memoryKiB"), 262144);
     EXPECT_EQ(document.at("kdf").at("iterations"), 3);
     EXPECT_EQ(document.at("kdf").at("parallelism"), 1);
 
