@@ -14,8 +14,6 @@ namespace Cli
     public:
         Cli(std::istream& input, std::ostream& output, std::filesystem::path appDir);
 
-        // Runs the interactive menu loop until the user exits or input ends.
-        // Returns the process exit code.
         int run();
 
     private:

@@ -100,7 +100,6 @@ namespace Safe
                 throw std::runtime_error("Could not check vault file [" + filePath.string() + "]: " + ec.message());
             }
 
-            // Never overwrite an existing safe.
             m_safeFile = filePath;
             return;
         }
@@ -166,7 +165,6 @@ namespace Safe
             return false;
         }
 
-        // Windows reserved device names (CON, NUL, COM1, ...) are not valid folder names.
         return !isReservedDeviceName(folderName);
     }
 

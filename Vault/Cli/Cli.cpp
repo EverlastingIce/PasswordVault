@@ -35,6 +35,7 @@ namespace Cli
 {
     namespace
     {
+        // Clears the visible screen and scrollback, then moves the cursor home.
         constexpr std::string_view CLEAR_SCREEN_SEQUENCE{"\x1b[2J\x1b[3J\x1b[H"};
         // DECSC/DECRC save and restore the cursor without clearing or scrolling.
         constexpr std::string_view SAVE_CURSOR{"\x1b" "7"};
@@ -108,7 +109,6 @@ namespace Cli
 
     void Cli::clearScreen() const
     {
-        // Clear the screen, erase saved lines and put the cursor back at the top-left.
         m_out << CLEAR_SCREEN_SEQUENCE;
         m_out.flush();
     }
@@ -235,8 +235,6 @@ namespace Cli
             }
 
             runOpenedFolder(folders[static_cast<std::size_t>(choice - 1)]);
-
-            // Going back from an opened folder closes it and returns to the main menu.
             return;
         }
     }
@@ -247,7 +245,6 @@ namespace Cli
 
         while (!m_endOfInput)
         {
-            // The opened folder name always stays at the top of the screen.
             clearScreen();
             drawTitle("Folder: " + folderName);
             drawNotice();
@@ -474,8 +471,6 @@ namespace Cli
             }
 
             runOpenedSafe(vaultPath, safePath, password, contents);
-
-            // Going back from an opened safe closes it and returns to the vault folder.
             return;
         }
     }

@@ -38,24 +38,19 @@ namespace Safe
         static constexpr std::uint32_t DEFAULT_ITERATIONS{3};
         static constexpr std::uint32_t DEFAULT_PARALLELISM{1};
 
-        // Creates empty safe contents.
         [[nodiscard]] static SafeContents create();
 
-        // Encrypts contents with password and returns the JSON safe envelope.
-        // The password is used to derive an Argon2id key; the payload is encrypted
-        // with XChaCha20-Poly1305 and the header is authenticated as additional data.
-        // Throws std::invalid_argument for an empty password and std::runtime_error on failure.
+        // Uses Argon2id for the key and XChaCha20-Poly1305 for the payload, with the
+        // header authenticated as additional data. Throws std::invalid_argument for
+        // an empty password and std::runtime_error on failure.
         [[nodiscard]] static std::string encryptToJson(const SafeContents& contents, const std::string& password);
 
-        // Validates and decrypts a JSON safe envelope.
-        // Throws AuthenticationError when the password is wrong or the encrypted data
-        // was tampered with. Throws std::runtime_error for JSON or schema errors.
+        // Throws AuthenticationError for a wrong password or tampered data, and
+        // std::runtime_error for JSON or schema errors.
         [[nodiscard]] static SafeContents decryptFromJson(const std::string& jsonText, const std::string& password);
 
-        // Reads, decrypts and validates a .vt JSON safe file.
         [[nodiscard]] static SafeContents load(const std::filesystem::path& filePath, const std::string& password);
 
-        // Encrypts contents and writes the JSON envelope to filePath.
         static void save(const std::filesystem::path& filePath, const SafeContents& contents,
             const std::string& password);
     };

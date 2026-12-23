@@ -427,9 +427,8 @@ namespace Safe
             reinterpret_cast<const std::uint8_t*>(additionalData.data()), additionalData.size(),
             reinterpret_cast<const std::uint8_t*>(payload.data()), payload.size());
 
-        // Combined-mode layout: ciphertext followed by the 16-byte Poly1305 tag.
-        // Monocypher's detached tag output is simply appended here so the envelope
-        // matches the conventional AEAD ciphertext||tag representation.
+        // Append the detached Poly1305 tag to the ciphertext to match the
+        // conventional AEAD ciphertext||tag layout.
         std::vector<std::uint8_t> sealed;
         sealed.reserve(ciphertext.size() + tag.size());
         sealed.insert(sealed.end(), ciphertext.begin(), ciphertext.end());
