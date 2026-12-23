@@ -13,6 +13,7 @@
 #endif
 #include <windows.h>
 
+////////////////////////////////////////////////////////////////////////////////
 static void enableAnsiEscapes()
 {
     const HANDLE outputHandle = GetStdHandle(STD_OUTPUT_HANDLE);
@@ -29,6 +30,7 @@ static void enableAnsiEscapes()
 }
 #endif
 
+////////////////////////////////////////////////////////////////////////////////
 int main()
 {
     try

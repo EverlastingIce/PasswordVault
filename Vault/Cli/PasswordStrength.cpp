@@ -12,6 +12,7 @@ namespace Cli
     constexpr std::string_view COLOR_YELLOW{"\x1b[33m"};
     constexpr std::string_view COLOR_GREEN{"\x1b[32m"};
 
+    ////////////////////////////////////////////////////////////////////////////////
     static std::string_view colorFor(StrengthLevel level)
     {
         switch (level)
@@ -26,6 +27,7 @@ namespace Cli
         return {};
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     static std::string_view levelLabel(StrengthLevel level)
     {
         switch (level)
@@ -40,6 +42,7 @@ namespace Cli
         return {};
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     static StrengthLevel classifyCategoryCount(std::size_t categoryCount)
     {
         if (categoryCount >= 3)
@@ -53,6 +56,7 @@ namespace Cli
         return StrengthLevel::Weak;
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     PasswordStrength evaluatePasswordStrength(std::string_view password)
     {
         PasswordStrength strength;
@@ -95,6 +99,7 @@ namespace Cli
         return strength;
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     std::string formatLengthStrength(const PasswordStrength& strength)
     {
         std::string_view label = levelLabel(strength.lengthLevel);
@@ -109,6 +114,7 @@ namespace Cli
         return stream.str();
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     std::string formatContentStrength(const PasswordStrength& strength)
     {
         std::vector<std::string_view> categories;

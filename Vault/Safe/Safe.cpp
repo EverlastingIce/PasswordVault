@@ -21,6 +21,7 @@
 
 namespace Safe
 {
+    ////////////////////////////////////////////////////////////////////////////////
     static bool hasInvalidNameCharacters(const std::string& name)
     {
         constexpr std::string_view invalidCharacters{"<>:\"/\\|?*"};
@@ -35,6 +36,7 @@ namespace Safe
         return false;
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     static bool isReservedDeviceName(const std::string& name)
     {
         std::string baseName = name;
@@ -58,11 +60,14 @@ namespace Safe
             baseName[3] >= '1' && baseName[3] <= '9';
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     Safe::Safe() : Safe(getExecutableDirectory()) {}
 
+    ////////////////////////////////////////////////////////////////////////////////
     Safe::Safe(std::filesystem::path baseDir)
         : Safe(std::move(baseDir), std::string(VAULT_DIR_NAME)) {}
 
+    ////////////////////////////////////////////////////////////////////////////////
     Safe::Safe(std::filesystem::path baseDir, std::string vaultFolderName)
     {
         if (!isValidVaultFolderName(vaultFolderName))
@@ -76,6 +81,7 @@ namespace Safe
         createNewDirectory(m_vaultDir);
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     void Safe::createNewSafeFile(const std::string& newFileName, const std::string& password)
     {
         if (!isValidVaultFileName(newFileName))
@@ -105,6 +111,7 @@ namespace Safe
         m_safeFile = filePath;
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     bool Safe::isValidVaultFileName(const std::string& fileName)
     {
         if (fileName.empty())
@@ -137,6 +144,7 @@ namespace Safe
         return true;
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     bool Safe::isValidVaultFolderName(const std::string& folderName)
     {
         if (folderName.empty() || folderName == "." || folderName == "..")
@@ -165,6 +173,7 @@ namespace Safe
         return !isReservedDeviceName(folderName);
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     std::vector<std::filesystem::path> Safe::listVaultFolders(const std::filesystem::path& baseDir)
     {
         std::vector<std::filesystem::path> folders;
@@ -200,6 +209,7 @@ namespace Safe
         return folders;
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     std::vector<std::filesystem::path> Safe::listSafeFiles(const std::filesystem::path& vaultDir)
     {
         std::vector<std::filesystem::path> safes;
@@ -234,6 +244,7 @@ namespace Safe
         return safes;
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     void Safe::createNewDirectory(const std::filesystem::path& dirPath)
     {
         std::error_code ec;
@@ -244,6 +255,7 @@ namespace Safe
         }
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     std::filesystem::path Safe::getExecutableDirectory()
     {
 #ifdef _WIN32

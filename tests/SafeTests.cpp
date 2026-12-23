@@ -55,14 +55,11 @@ namespace
 
     std::string flipLastBase64Character(std::string value)
     {
-        for (std::size_t index = value.size(); index > 0; --index)
+        // Flip the first character of the final group so padding bits stay canonical.
+        if (value.size() >= 4)
         {
-            char& character = value[index - 1];
-            if (character != '=')
-            {
-                character = character == 'A' ? 'B' : 'A';
-                break;
-            }
+            char& character = value[value.size() - 4];
+            character = character == 'A' ? 'B' : 'A';
         }
         return value;
     }

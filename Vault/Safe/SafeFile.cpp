@@ -43,11 +43,13 @@ namespace Safe
     constexpr std::string_view BASE64_ALPHABET{
         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"};
 
+    ////////////////////////////////////////////////////////////////////////////////
     [[noreturn]] static void fail(const std::string& message)
     {
         throw std::runtime_error(message);
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     static std::string formatNumber(double value)
     {
         std::ostringstream stream;
@@ -62,6 +64,7 @@ namespace Safe
         std::uint32_t parallelism{};
     };
 
+    ////////////////////////////////////////////////////////////////////////////////
     static const Json& requireMember(const Json& object, const std::string& member, const std::string& context)
     {
         if (!object.is_object())
@@ -77,6 +80,7 @@ namespace Safe
         return *iterator;
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     static const Json& requireObject(const Json& object, const std::string& member, const std::string& context)
     {
         const Json& value = requireMember(object, member, context);
@@ -87,6 +91,7 @@ namespace Safe
         return value;
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     static std::string requireString(const Json& object, const std::string& member, const std::string& context)
     {
         const Json& value = requireMember(object, member, context);
@@ -97,6 +102,7 @@ namespace Safe
         return value.get<std::string>();
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     static std::uint32_t requireUint32(const Json& object, const std::string& member, const std::string& context)
     {
         const Json& value = requireMember(object, member, context);
@@ -123,6 +129,7 @@ namespace Safe
         return static_cast<std::uint32_t>(raw);
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     static Json parseJsonDocument(const std::string& jsonText, std::string_view context)
     {
         try
@@ -135,6 +142,7 @@ namespace Safe
         }
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     static std::string base64Encode(const std::uint8_t* data, std::size_t size)
     {
         std::string encoded;
@@ -156,6 +164,7 @@ namespace Safe
         return encoded;
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     static int base64Value(char character) noexcept
     {
         if (character >= 'A' && character <= 'Z')
@@ -181,6 +190,7 @@ namespace Safe
         return -1;
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     static std::vector<std::uint8_t> base64Decode(std::string_view text, const std::string& fieldName)
     {
         const std::string invalidMessage = "Safe file field [" + fieldName + "] is not valid base64";
@@ -254,6 +264,7 @@ namespace Safe
         return decoded;
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     static void fillRandom(std::uint8_t* buffer, std::size_t size)
     {
 #ifdef _WIN32
@@ -279,11 +290,13 @@ namespace Safe
     class SensitiveBufferGuard
     {
     public:
+        ////////////////////////////////////////////////////////////////////////////////
         SensitiveBufferGuard(void* data, std::size_t size) noexcept
             : m_data(data), m_size(size)
         {
         }
 
+        ////////////////////////////////////////////////////////////////////////////////
         ~SensitiveBufferGuard()
         {
             if (m_data != nullptr && m_size != 0)
@@ -300,6 +313,7 @@ namespace Safe
         std::size_t m_size;
     };
 
+    ////////////////////////////////////////////////////////////////////////////////
     static std::string buildAdditionalData(std::string_view saltBase64, const KdfParameters& kdf)
     {
         std::ostringstream stream;
@@ -314,6 +328,7 @@ namespace Safe
         return stream.str();
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     static void deriveKey(const std::string& password, const std::uint8_t* salt, std::size_t saltSize,
         const KdfParameters& kdf, std::uint8_t* key)
     {
@@ -351,6 +366,7 @@ namespace Safe
             crypto_argon2_no_extras);
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     static std::string toPayloadJson(const SafeContents& contents)
     {
         Json apps = Json::object();
@@ -367,6 +383,7 @@ namespace Safe
         return document.dump();
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     static SafeContents fromPayloadJson(const std::string& jsonText)
     {
         const Json document = parseJsonDocument(jsonText, "Decrypted safe payload");
@@ -403,6 +420,7 @@ namespace Safe
         }
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     static Json buildKdfJson(std::string_view saltBase64, const KdfParameters& kdf)
     {
         Json kdfJson = Json::object();
@@ -414,6 +432,7 @@ namespace Safe
         return kdfJson;
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     static Json buildCipherJson(std::string_view nonceBase64, const std::vector<std::uint8_t>& sealed)
     {
         Json cipherJson = Json::object();
@@ -423,6 +442,7 @@ namespace Safe
         return cipherJson;
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     static std::string buildEnvelopeJson(std::string_view saltBase64, const KdfParameters& kdf,
         std::string_view nonceBase64, const std::vector<std::uint8_t>& sealed)
     {
@@ -452,6 +472,7 @@ namespace Safe
         ParsedCipher cipher{};
     };
 
+    ////////////////////////////////////////////////////////////////////////////////
     static void validateKdfParameters(const KdfParameters& kdf)
     {
         if (kdf.memoryKiB < MIN_MEMORY_KIB || kdf.memoryKiB > MAX_MEMORY_KIB)
@@ -468,6 +489,7 @@ namespace Safe
         }
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     static ParsedKdf parseKdf(const Json& document)
     {
         const Json& kdfValue = requireObject(document, "kdf", "Safe file");
@@ -493,6 +515,7 @@ namespace Safe
         return kdf;
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     static ParsedCipher parseCipher(const Json& document)
     {
         const Json& cipherValue = requireObject(document, "cipher", "Safe file");
@@ -519,6 +542,7 @@ namespace Safe
         return cipher;
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     static void validateVersion(const Json& document)
     {
         const Json& versionValue = requireMember(document, "version", "Safe file");
@@ -534,6 +558,7 @@ namespace Safe
         }
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     static ParsedEnvelope parseEnvelope(const Json& document)
     {
         if (!document.is_object())
@@ -548,6 +573,7 @@ namespace Safe
         return envelope;
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     static std::vector<std::uint8_t> encryptPayload(std::string_view payload,
         const std::array<std::uint8_t, KEY_BYTES>& key,
         const std::array<std::uint8_t, NONCE_BYTES>& nonce, std::string_view additionalData)
@@ -567,6 +593,7 @@ namespace Safe
         return sealed;
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     static SafeContents decryptPayload(const ParsedCipher& cipher,
         const std::array<std::uint8_t, KEY_BYTES>& key, std::string_view additionalData)
     {
@@ -589,11 +616,13 @@ namespace Safe
         return fromPayloadJson(payload);
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     SafeContents SafeFile::create()
     {
         return SafeContents{};
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     std::string SafeFile::encryptToJson(const SafeContents& contents, const std::string& password)
     {
         if (password.empty())
@@ -623,6 +652,7 @@ namespace Safe
         return buildEnvelopeJson(saltBase64, kdf, nonceBase64, sealed);
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     SafeContents SafeFile::decryptFromJson(const std::string& jsonText, const std::string& password)
     {
         const Json document = parseJsonDocument(jsonText, "Safe file");
@@ -654,6 +684,7 @@ namespace Safe
         }
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     SafeContents SafeFile::load(const std::filesystem::path& filePath, const std::string& password)
     {
         std::ifstream file(filePath, std::ios::binary);
@@ -672,6 +703,7 @@ namespace Safe
         return decryptFromJson(buffer.str(), password);
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     void SafeFile::save(const std::filesystem::path& filePath, const SafeContents& contents,
         const std::string& password)
     {

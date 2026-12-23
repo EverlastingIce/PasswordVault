@@ -44,6 +44,7 @@ namespace Cli
     constexpr std::string_view MOVE_UP_TWO_LINES{"\x1b[2A"};
 
 #ifdef _WIN32
+    ////////////////////////////////////////////////////////////////////////////////
     static std::size_t consoleColumns()
     {
         CONSOLE_SCREEN_BUFFER_INFO info{};
@@ -61,11 +62,13 @@ namespace Cli
     }
 #endif
 
+    ////////////////////////////////////////////////////////////////////////////////
     Cli::Cli(std::istream& input, std::ostream& output, std::filesystem::path appDir)
         : m_in(input), m_out(output), m_appDir(std::move(appDir))
     {
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     int Cli::run()
     {
         while (!m_endOfInput)
@@ -104,12 +107,14 @@ namespace Cli
         return 0;
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     void Cli::clearScreen() const
     {
         m_out << CLEAR_SCREEN_SEQUENCE;
         m_out.flush();
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     void Cli::drawTitle(std::string_view title) const
     {
         m_out << "========================================\n";
@@ -117,6 +122,7 @@ namespace Cli
         m_out << "========================================\n";
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     void Cli::drawNotice()
     {
         if (!m_notice.empty())
@@ -126,6 +132,7 @@ namespace Cli
         }
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     void Cli::showMainMenu()
     {
         clearScreen();
@@ -138,6 +145,7 @@ namespace Cli
         m_out << "Choose an option: ";
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     void Cli::startNewVault()
     {
         m_out << "\nEnter a name for the new vault (leave empty for the default \"Vault\"): ";
@@ -182,6 +190,7 @@ namespace Cli
         }
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     void Cli::openFolderMenu()
     {
         while (!m_endOfInput)
@@ -236,6 +245,7 @@ namespace Cli
         }
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     void Cli::runOpenedFolder(const std::filesystem::path& folderPath)
     {
         const std::string folderName = folderPath.filename().string();
@@ -280,6 +290,7 @@ namespace Cli
         }
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     void Cli::createSafeInVault(const std::filesystem::path& vaultPath)
     {
         const std::string vaultName = vaultPath.filename().string();
@@ -387,6 +398,7 @@ namespace Cli
         }
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     void Cli::openSafeMenu(const std::filesystem::path& vaultPath)
     {
         const std::string vaultName = vaultPath.filename().string();
@@ -472,6 +484,7 @@ namespace Cli
         }
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     void Cli::runOpenedSafe(const std::filesystem::path& vaultPath, const std::filesystem::path& safePath,
         const std::string& safePassword, Safe::SafeContents& contents)
     {
@@ -518,6 +531,7 @@ namespace Cli
         }
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     void Cli::showAppList(const std::filesystem::path& vaultPath, const std::filesystem::path& safePath,
         const Safe::SafeContents& contents)
     {
@@ -574,6 +588,7 @@ namespace Cli
         }
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     void Cli::showAppEntry(const std::filesystem::path& vaultPath, const std::filesystem::path& safePath,
         const std::string& appName, const Safe::AppEntry& entry)
     {
@@ -607,6 +622,7 @@ namespace Cli
         }
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     void Cli::addAppToSafe(const std::filesystem::path& safePath, const std::string& safePassword,
         Safe::SafeContents& contents)
     {
@@ -731,6 +747,7 @@ namespace Cli
         }
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     bool Cli::promptPassword(std::string_view prompt, std::string& password, bool showStrength)
     {
         password.clear();
@@ -785,6 +802,7 @@ namespace Cli
         return true;
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     bool Cli::isInteractiveConsole() const
     {
 #ifdef _WIN32
@@ -796,6 +814,7 @@ namespace Cli
     }
 
 #ifdef _WIN32
+    ////////////////////////////////////////////////////////////////////////////////
     bool Cli::readPasswordInteractive(std::string_view prompt, std::string& password, bool showStrength)
     {
         const std::size_t lineBreak = prompt.find_last_of('\n');
@@ -877,6 +896,7 @@ namespace Cli
     }
 #endif
 
+    ////////////////////////////////////////////////////////////////////////////////
     Cli::InputStatus Cli::readNumber(int& value)
     {
         m_out.flush();
@@ -907,6 +927,7 @@ namespace Cli
         return InputStatus::Ok;
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
     std::string Cli::trim(const std::string& text)
     {
         constexpr std::string_view whitespace{" \t\r\n"};
