@@ -31,6 +31,7 @@
 #include "PasswordStrengthDisplay.h"
 #include "Safe.h"
 #include "SafeFile.h"
+#include "StringUtils.h"
 
 namespace Cli
 {
@@ -159,7 +160,7 @@ namespace Cli
             return;
         }
 
-        name = trim(name);
+        name = Core::trim(name);
         if (name.empty())
         {
             name = std::string(Safe::Safe::VAULT_DIR_NAME);
@@ -306,7 +307,7 @@ namespace Cli
             return;
         }
 
-        name = trim(name);
+        name = Core::trim(name);
 
         try
         {
@@ -372,7 +373,7 @@ namespace Cli
                         return;
                     }
 
-                    answer = trim(answer);
+                    answer = Core::trim(answer);
                     std::transform(answer.begin(), answer.end(), answer.begin(),
                         [](unsigned char character)
                         {
@@ -639,7 +640,7 @@ namespace Cli
             return;
         }
 
-        appName = trim(appName);
+        appName = Core::trim(appName);
         if (appName.empty())
         {
             m_notice = "App name cannot be empty.";
@@ -661,7 +662,7 @@ namespace Cli
             return;
         }
 
-        username = trim(username);
+        username = Core::trim(username);
         if (username.empty())
         {
             m_notice = "Username cannot be empty.";
@@ -725,7 +726,7 @@ namespace Cli
                     return;
                 }
 
-                answer = trim(answer);
+                answer = Core::trim(answer);
                 std::transform(answer.begin(), answer.end(), answer.begin(),
                     [](unsigned char character)
                     {
@@ -909,7 +910,7 @@ namespace Cli
             return InputStatus::EndOfInput;
         }
 
-        line = trim(line);
+        line = Core::trim(line);
         if (line.empty())
         {
             return InputStatus::Invalid;
@@ -926,18 +927,5 @@ namespace Cli
 
         value = parsed;
         return InputStatus::Ok;
-    }
-
-    ////////////////////////////////////////////////////////////////////////////////
-    std::string Cli::trim(const std::string& text)
-    {
-        constexpr std::string_view whitespace{" \t\r\n"};
-        const std::size_t first = text.find_first_not_of(whitespace);
-        if (first == std::string::npos)
-        {
-            return {};
-        }
-        const std::size_t last = text.find_last_not_of(whitespace);
-        return text.substr(first, last - first + 1);
     }
 }

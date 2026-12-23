@@ -1,6 +1,15 @@
 add_subdirectory(Safe)
 add_subdirectory(Core)
-add_subdirectory(Cli)
 
-add_executable(Vault main.cpp)
-target_link_libraries(Vault PRIVATE Cli)
+if(VAULT_BUILD_CLI)
+    add_subdirectory(Cli)
+    add_executable(VaultCli main.cpp)
+    target_link_libraries(VaultCli PRIVATE Cli)
+endif()
+
+if(VAULT_BUILD_GUI)
+    if(NOT WIN32)
+        message(FATAL_ERROR "VAULT_BUILD_GUI is only supported on Windows")
+    endif()
+    add_subdirectory(Gui)
+endif()

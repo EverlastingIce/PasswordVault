@@ -1,0 +1,115 @@
+#pragma once
+
+#include <cstddef>
+#include <filesystem>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
+#include "PasswordStrength.h"
+#include "SafeFile.h"
+
+namespace Gui
+{
+    class VaultApp
+    {
+    public:
+        VaultApp(HINSTANCE instance, std::filesystem::path appDir);
+        ~VaultApp();
+
+        VaultApp(const VaultApp&) = delete;
+        VaultApp& operator=(const VaultApp&) = delete;
+
+        bool create(int showCommand);
+        int run();
+
+    private:
+        enum class Screen
+        {
+            MainMenu,
+            NewVault,
+            FolderList,
+            OpenedFolder,
+            NewSafe,
+            SafeList,
+            OpenSafe,
+            OpenedSafe,
+            AppList,
+            AppEntry,
+            AddApp
+        };
+
+        static LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
+        LRESULT handleMessage(UINT message, WPARAM wParam, LPARAM lParam);
+        LRESULT handleStaticColor(HDC deviceContext, HWND control) const;
+        void handleCommand(int commandId);
+        void handleBack();
+        void handleItem(std::size_t index);
+        void updateStrengthDisplay();
+
+        void clearControls();
+        HWND addControl(DWORD exStyle, LPCWSTR className, std::string_view text, DWORD style,
+            int x, int y, int width, int height, int id = 0);
+        HWND addTitle(std::string_view text);
+        HWND addLabel(std::string_view text, int x, int y, int width, int height);
+        HWND addButton(std::string_view text, int id, int x, int y, int width, int height,
+            bool defaultButton = false);
+        HWND addEdit(int id, int x, int y, int width, int height, bool password = false);
+        HWND addNoticeLabel();
+        std::string editText(int id) const;
+        void setNotice(std::string_view text);
+        void setEditText(int id, std::string_view text);
+        void showScreen(Screen screen);
+
+        void buildMainMenu();
+        void buildNewVault();
+        void buildFolderList();
+        void buildOpenedFolder();
+        void buildNewSafe();
+        void buildSafeList();
+        void buildOpenSafe();
+        void buildOpenedSafe();
+        void buildAppList();
+        void buildAppEntry();
+        void buildAddApp();
+
+        void openFolderList();
+        void createVault();
+        void openSafeList();
+        void createSafe();
+        void openSafe();
+        void openAppList();
+        void addApp();
+
+        HINSTANCE m_instance;
+        std::filesystem::path m_appDir;
+        HWND m_hwnd{nullptr};
+        HFONT m_titleFont{nullptr};
+        std::vector<HWND> m_controls;
+        HWND m_noticeCtrl{nullptr};
+        HWND m_lengthStrengthCtrl{nullptr};
+        HWND m_contentStrengthCtrl{nullptr};
+        HWND m_initialFocus{nullptr};
+        Core::StrengthLevel m_lengthLevel{Core::StrengthLevel::Weak};
+        Core::StrengthLevel m_contentLevel{Core::StrengthLevel::Weak};
+        Screen m_screen{Screen::MainMenu};
+        std::string m_notice;
+        std::filesystem::path m_currentFolder;
+        std::filesystem::path m_selectedSafePath;
+        std::filesystem::path m_currentSafePath;
+        std::string m_safePassword;
+        Safe::SafeContents m_contents;
+        std::vector<std::filesystem::path> m_folders;
+        std::vector<std::filesystem::path> m_safes;
+        std::vector<std::string> m_appNames;
+        std::string m_currentAppName;
+    };
+}

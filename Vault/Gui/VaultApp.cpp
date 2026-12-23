@@ -1,0 +1,1140 @@
+#include "VaultApp.h"
+
+#include <exception>
+#include <string_view>
+#include <utility>
+
+#include "Safe.h"
+#include "StringUtils.h"
+
+namespace Gui
+{
+    constexpr wchar_t WINDOW_CLASS_NAME[] = L"PasswordVaultGuiWindow";
+    constexpr int CLIENT_WIDTH{640};
+    constexpr int CLIENT_HEIGHT{500};
+    constexpr int MARGIN{24};
+    constexpr int TITLE_Y{16};
+    constexpr int TITLE_HEIGHT{34};
+    constexpr int NOTICE_Y{54};
+    constexpr int NOTICE_HEIGHT{38};
+    constexpr int CONTENT_TOP{104};
+    constexpr int BUTTON_HEIGHT{32};
+    constexpr int BUTTON_SPACING{40};
+    constexpr int ITEM_HEIGHT{30};
+    constexpr int ITEM_SPACING{36};
+    constexpr int FIELD_HEIGHT{26};
+
+    constexpr int ID_BACK{1};
+    constexpr int ID_QUIT{2};
+    constexpr int ID_NEW_VAULT{3};
+    constexpr int ID_OPEN_FOLDER{4};
+    constexpr int ID_CREATE_SAFE{5};
+    constexpr int ID_OPEN_SAFE{6};
+    constexpr int ID_VIEW_APPS{7};
+    constexpr int ID_ADD_APP{8};
+    constexpr int ID_CONFIRM{9};
+    constexpr int ID_ITEM_BASE{1000};
+
+    constexpr int ID_NAME_EDIT{200};
+    constexpr int ID_USERNAME_EDIT{201};
+    constexpr int ID_PASSWORD_EDIT{202};
+    constexpr int ID_CONFIRM_EDIT{203};
+
+    ////////////////////////////////////////////////////////////////////////////////
+    static std::wstring widen(std::string_view text)
+    {
+        if (text.empty())
+        {
+            return {};
+        }
+
+        const int size = MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()),
+            nullptr, 0);
+        if (size <= 0)
+        {
+            return {};
+        }
+
+        std::wstring result(static_cast<std::size_t>(size), L'\0');
+        MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()),
+            result.data(), size);
+        return result;
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    static std::string narrow(std::wstring_view text)
+    {
+        if (text.empty())
+        {
+            return {};
+        }
+
+        const int size = WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()),
+            nullptr, 0, nullptr, nullptr);
+        if (size <= 0)
+        {
+            return {};
+        }
+
+        std::string result(static_cast<std::size_t>(size), '\0');
+        WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()),
+            result.data(), size, nullptr, nullptr);
+        return result;
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    static void setControlText(HWND control, std::string_view text)
+    {
+        const std::wstring wideText = widen(text);
+        SendMessageW(control, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(wideText.c_str()));
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    static std::string pathText(const std::filesystem::path& path)
+    {
+        return narrow(path.wstring());
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    static std::string fileNameText(const std::filesystem::path& path)
+    {
+        return pathText(path.filename());
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    static std::string_view levelLabel(Core::StrengthLevel level)
+    {
+        switch (level)
+        {
+        case Core::StrengthLevel::Weak:
+            return "Weak";
+        case Core::StrengthLevel::Medium:
+            return "Medium";
+        case Core::StrengthLevel::Strong:
+            return "Strong";
+        }
+        return {};
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    static std::string formatLengthStrength(const Core::PasswordStrength& strength)
+    {
+        std::string label(levelLabel(strength.lengthLevel));
+        if (strength.lengthLevel == Core::StrengthLevel::Strong)
+        {
+            label = "Good";
+        }
+
+        return "Length: " + label + " (" + std::to_string(strength.length) +
+            (strength.length == 1 ? " character)" : " characters)");
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    static std::string formatContentStrength(const Core::PasswordStrength& strength)
+    {
+        std::vector<std::string_view> categories;
+        if (strength.hasLetters)
+        {
+            categories.push_back("letters");
+        }
+        if (strength.hasNumbers)
+        {
+            categories.push_back("numbers");
+        }
+        if (strength.hasSymbols)
+        {
+            categories.push_back("symbols");
+        }
+
+        std::string list;
+        for (std::size_t index = 0; index < categories.size(); ++index)
+        {
+            if (index != 0)
+            {
+                list += ", ";
+            }
+            list += categories[index];
+        }
+        if (list.empty())
+        {
+            list = "none";
+        }
+
+        return "Content: " + std::string(levelLabel(strength.contentLevel)) + " (" +
+            std::to_string(categories.size()) + "/3 types: " + list + ")";
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    static COLORREF strengthColor(Core::StrengthLevel level)
+    {
+        switch (level)
+        {
+        case Core::StrengthLevel::Weak:
+            return RGB(192, 0, 0);
+        case Core::StrengthLevel::Medium:
+            return RGB(180, 120, 0);
+        case Core::StrengthLevel::Strong:
+            return RGB(0, 140, 0);
+        }
+        return RGB(0, 0, 0);
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    static bool promptPasswordRetry(HWND owner)
+    {
+        return MessageBoxW(owner,
+            L"Passwords do not match.\nDo you want to retry entering the password?",
+            L"Password Vault", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON1) == IDYES;
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    VaultApp::VaultApp(HINSTANCE instance, std::filesystem::path appDir)
+        : m_instance(instance), m_appDir(std::move(appDir))
+    {
+        m_titleFont = CreateFontW(-22, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+            OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE,
+            L"Segoe UI");
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    VaultApp::~VaultApp()
+    {
+        if (m_titleFont != nullptr)
+        {
+            DeleteObject(m_titleFont);
+        }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    bool VaultApp::create(int showCommand)
+    {
+        WNDCLASSEXW windowClass{};
+        windowClass.cbSize = sizeof(windowClass);
+        windowClass.lpfnWndProc = windowProc;
+        windowClass.hInstance = m_instance;
+        windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        windowClass.hbrBackground = reinterpret_cast<HBRUSH>(static_cast<INT_PTR>(COLOR_BTNFACE) + 1);
+        windowClass.lpszClassName = WINDOW_CLASS_NAME;
+
+        if (RegisterClassExW(&windowClass) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
+        {
+            return false;
+        }
+
+        RECT windowRect{0, 0, CLIENT_WIDTH, CLIENT_HEIGHT};
+        const DWORD style = WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
+        AdjustWindowRectEx(&windowRect, style, FALSE, 0);
+
+        m_hwnd = CreateWindowExW(WS_EX_CONTROLPARENT, WINDOW_CLASS_NAME, L"Password Vault", style,
+            CW_USEDEFAULT, CW_USEDEFAULT, windowRect.right - windowRect.left,
+            windowRect.bottom - windowRect.top, nullptr, nullptr, m_instance, this);
+        if (m_hwnd == nullptr)
+        {
+            return false;
+        }
+
+        ShowWindow(m_hwnd, showCommand);
+        showScreen(Screen::MainMenu);
+        UpdateWindow(m_hwnd);
+        return true;
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    int VaultApp::run()
+    {
+        MSG message{};
+        while (GetMessageW(&message, nullptr, 0, 0) > 0)
+        {
+            if (IsDialogMessageW(m_hwnd, &message) == 0)
+            {
+                TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+        }
+        return static_cast<int>(message.wParam);
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    LRESULT CALLBACK VaultApp::windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
+    {
+        if (message == WM_NCCREATE)
+        {
+            const auto* createStruct = reinterpret_cast<const CREATESTRUCTW*>(lParam);
+            auto* app = static_cast<VaultApp*>(createStruct->lpCreateParams);
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(app));
+            app->m_hwnd = hwnd;
+        }
+
+        auto* app = reinterpret_cast<VaultApp*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+        if (app != nullptr)
+        {
+            return app->handleMessage(message, wParam, lParam);
+        }
+        return DefWindowProcW(hwnd, message, wParam, lParam);
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    LRESULT VaultApp::handleMessage(UINT message, WPARAM wParam, LPARAM lParam)
+    {
+        switch (message)
+        {
+        case WM_COMMAND:
+        {
+            const int commandId = LOWORD(wParam);
+            const int notificationCode = HIWORD(wParam);
+            if (notificationCode == EN_CHANGE && commandId == ID_PASSWORD_EDIT)
+            {
+                updateStrengthDisplay();
+                return 0;
+            }
+            if (notificationCode == BN_CLICKED)
+            {
+                handleCommand(commandId);
+                return 0;
+            }
+            return 0;
+        }
+        case WM_CTLCOLORSTATIC:
+            return handleStaticColor(reinterpret_cast<HDC>(wParam), reinterpret_cast<HWND>(lParam));
+        case WM_CLOSE:
+            DestroyWindow(m_hwnd);
+            return 0;
+        case WM_DESTROY:
+            PostQuitMessage(0);
+            return 0;
+        default:
+            return DefWindowProcW(m_hwnd, message, wParam, lParam);
+        }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    LRESULT VaultApp::handleStaticColor(HDC deviceContext, HWND control) const
+    {
+        SetBkMode(deviceContext, TRANSPARENT);
+        if (control == m_lengthStrengthCtrl)
+        {
+            SetTextColor(deviceContext, strengthColor(m_lengthLevel));
+        }
+        else if (control == m_contentStrengthCtrl)
+        {
+            SetTextColor(deviceContext, strengthColor(m_contentLevel));
+        }
+        else
+        {
+            SetTextColor(deviceContext, GetSysColor(COLOR_WINDOWTEXT));
+        }
+        return reinterpret_cast<LRESULT>(GetSysColorBrush(COLOR_BTNFACE));
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::handleCommand(int commandId)
+    {
+        if (commandId >= ID_ITEM_BASE)
+        {
+            handleItem(static_cast<std::size_t>(commandId - ID_ITEM_BASE));
+            return;
+        }
+        if (commandId == ID_BACK)
+        {
+            handleBack();
+            return;
+        }
+
+        switch (m_screen)
+        {
+        case Screen::MainMenu:
+            if (commandId == ID_QUIT)
+            {
+                PostMessageW(m_hwnd, WM_CLOSE, 0, 0);
+            }
+            else if (commandId == ID_NEW_VAULT)
+            {
+                m_notice.clear();
+                showScreen(Screen::NewVault);
+            }
+            else if (commandId == ID_OPEN_FOLDER)
+            {
+                openFolderList();
+            }
+            break;
+        case Screen::NewVault:
+            if (commandId == ID_CONFIRM)
+            {
+                createVault();
+            }
+            break;
+        case Screen::OpenedFolder:
+            if (commandId == ID_CREATE_SAFE)
+            {
+                m_notice.clear();
+                showScreen(Screen::NewSafe);
+            }
+            else if (commandId == ID_OPEN_SAFE)
+            {
+                openSafeList();
+            }
+            break;
+        case Screen::NewSafe:
+            if (commandId == ID_CONFIRM)
+            {
+                createSafe();
+            }
+            break;
+        case Screen::OpenSafe:
+            if (commandId == ID_CONFIRM)
+            {
+                openSafe();
+            }
+            break;
+        case Screen::OpenedSafe:
+            if (commandId == ID_VIEW_APPS)
+            {
+                openAppList();
+            }
+            else if (commandId == ID_ADD_APP)
+            {
+                m_notice.clear();
+                showScreen(Screen::AddApp);
+            }
+            break;
+        case Screen::AddApp:
+            if (commandId == ID_CONFIRM)
+            {
+                addApp();
+            }
+            break;
+        default:
+            break;
+        }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::handleBack()
+    {
+        switch (m_screen)
+        {
+        case Screen::NewVault:
+        case Screen::FolderList:
+            showScreen(Screen::MainMenu);
+            break;
+        case Screen::OpenedFolder:
+            m_currentFolder.clear();
+            showScreen(Screen::MainMenu);
+            break;
+        case Screen::NewSafe:
+        case Screen::SafeList:
+            showScreen(Screen::OpenedFolder);
+            break;
+        case Screen::OpenSafe:
+            showScreen(Screen::SafeList);
+            break;
+        case Screen::OpenedSafe:
+            m_safePassword.clear();
+            m_contents = {};
+            m_currentSafePath.clear();
+            m_selectedSafePath.clear();
+            showScreen(Screen::OpenedFolder);
+            break;
+        case Screen::AppList:
+            showScreen(Screen::OpenedSafe);
+            break;
+        case Screen::AppEntry:
+            m_currentAppName.clear();
+            showScreen(Screen::AppList);
+            break;
+        case Screen::AddApp:
+            showScreen(Screen::OpenedSafe);
+            break;
+        case Screen::MainMenu:
+            break;
+        }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::handleItem(std::size_t index)
+    {
+        switch (m_screen)
+        {
+        case Screen::FolderList:
+            if (index < m_folders.size())
+            {
+                m_currentFolder = m_folders[index];
+                showScreen(Screen::OpenedFolder);
+            }
+            break;
+        case Screen::SafeList:
+            if (index < m_safes.size())
+            {
+                m_selectedSafePath = m_safes[index];
+                showScreen(Screen::OpenSafe);
+            }
+            break;
+        case Screen::AppList:
+            if (index < m_appNames.size())
+            {
+                m_currentAppName = m_appNames[index];
+                showScreen(Screen::AppEntry);
+            }
+            break;
+        default:
+            break;
+        }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::updateStrengthDisplay()
+    {
+        if (m_lengthStrengthCtrl == nullptr || m_contentStrengthCtrl == nullptr)
+        {
+            return;
+        }
+
+        const Core::PasswordStrength strength = Core::evaluatePasswordStrength(editText(ID_PASSWORD_EDIT));
+        m_lengthLevel = strength.lengthLevel;
+        m_contentLevel = strength.contentLevel;
+
+        setControlText(m_lengthStrengthCtrl, formatLengthStrength(strength));
+        setControlText(m_contentStrengthCtrl, formatContentStrength(strength));
+        InvalidateRect(m_lengthStrengthCtrl, nullptr, TRUE);
+        InvalidateRect(m_contentStrengthCtrl, nullptr, TRUE);
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::clearControls()
+    {
+        for (const HWND control : m_controls)
+        {
+            if (control != nullptr)
+            {
+                DestroyWindow(control);
+            }
+        }
+        m_controls.clear();
+        m_noticeCtrl = nullptr;
+        m_lengthStrengthCtrl = nullptr;
+        m_contentStrengthCtrl = nullptr;
+        m_initialFocus = nullptr;
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    HWND VaultApp::addControl(DWORD exStyle, LPCWSTR className, std::string_view text, DWORD style,
+        int x, int y, int width, int height, int id)
+    {
+        const std::wstring wideText = widen(text);
+        HWND control = CreateWindowExW(exStyle, className, wideText.c_str(), WS_CHILD | WS_VISIBLE | style,
+            x, y, width, height, m_hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), m_instance, nullptr);
+        if (control != nullptr)
+        {
+            SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)), TRUE);
+            m_controls.push_back(control);
+        }
+        return control;
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    HWND VaultApp::addTitle(std::string_view text)
+    {
+        HWND title = addLabel(text, MARGIN, TITLE_Y, CLIENT_WIDTH - 2 * MARGIN, TITLE_HEIGHT);
+        if (title != nullptr && m_titleFont != nullptr)
+        {
+            SendMessageW(title, WM_SETFONT, reinterpret_cast<WPARAM>(m_titleFont), TRUE);
+        }
+        return title;
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    HWND VaultApp::addLabel(std::string_view text, int x, int y, int width, int height)
+    {
+        return addControl(0, L"STATIC", text, SS_LEFT | SS_NOPREFIX, x, y, width, height);
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    HWND VaultApp::addButton(std::string_view text, int id, int x, int y, int width, int height,
+        bool defaultButton)
+    {
+        const DWORD style = (defaultButton ? BS_DEFPUSHBUTTON : BS_PUSHBUTTON) | WS_TABSTOP;
+        return addControl(0, L"BUTTON", text, style, x, y, width, height, id);
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    HWND VaultApp::addEdit(int id, int x, int y, int width, int height, bool password)
+    {
+        DWORD style = WS_BORDER | ES_LEFT | ES_AUTOHSCROLL | WS_TABSTOP;
+        if (password)
+        {
+            style |= ES_PASSWORD;
+        }
+        return addControl(0, L"EDIT", {}, style, x, y, width, height, id);
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    HWND VaultApp::addNoticeLabel()
+    {
+        const std::string notice = m_notice;
+        m_notice.clear();
+        m_noticeCtrl = addLabel(notice, MARGIN, NOTICE_Y, CLIENT_WIDTH - 2 * MARGIN, NOTICE_HEIGHT);
+        return m_noticeCtrl;
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    std::string VaultApp::editText(int id) const
+    {
+        const HWND control = GetDlgItem(m_hwnd, id);
+        if (control == nullptr)
+        {
+            return {};
+        }
+
+        const int length = static_cast<int>(SendMessageW(control, WM_GETTEXTLENGTH, 0, 0));
+        if (length <= 0)
+        {
+            return {};
+        }
+
+        std::wstring buffer(static_cast<std::size_t>(length) + 1, L'\0');
+        const int copied = static_cast<int>(
+            SendMessageW(control, WM_GETTEXT, static_cast<WPARAM>(length + 1),
+                reinterpret_cast<LPARAM>(buffer.data())));
+        if (copied <= 0)
+        {
+            return {};
+        }
+        buffer.resize(static_cast<std::size_t>(copied));
+        return narrow(buffer);
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::setNotice(std::string_view text)
+    {
+        if (m_noticeCtrl == nullptr)
+        {
+            m_notice = std::string(text);
+            return;
+        }
+        setControlText(m_noticeCtrl, text);
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::setEditText(int id, std::string_view text)
+    {
+        const HWND control = GetDlgItem(m_hwnd, id);
+        if (control == nullptr)
+        {
+            return;
+        }
+        setControlText(control, text);
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::showScreen(Screen screen)
+    {
+        m_screen = screen;
+        clearControls();
+        switch (m_screen)
+        {
+        case Screen::MainMenu:
+            buildMainMenu();
+            break;
+        case Screen::NewVault:
+            buildNewVault();
+            break;
+        case Screen::FolderList:
+            buildFolderList();
+            break;
+        case Screen::OpenedFolder:
+            buildOpenedFolder();
+            break;
+        case Screen::NewSafe:
+            buildNewSafe();
+            break;
+        case Screen::SafeList:
+            buildSafeList();
+            break;
+        case Screen::OpenSafe:
+            buildOpenSafe();
+            break;
+        case Screen::OpenedSafe:
+            buildOpenedSafe();
+            break;
+        case Screen::AppList:
+            buildAppList();
+            break;
+        case Screen::AppEntry:
+            buildAppEntry();
+            break;
+        case Screen::AddApp:
+            buildAddApp();
+            break;
+        }
+
+        if (m_initialFocus != nullptr)
+        {
+            SetFocus(m_initialFocus);
+        }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::buildMainMenu()
+    {
+        addTitle("Password Vault");
+        addNoticeLabel();
+
+        addButton("0. Quit", ID_QUIT, MARGIN, 132, 380, BUTTON_HEIGHT);
+        m_initialFocus = addButton("1. Start a new vault (Create the basic folder)", ID_NEW_VAULT,
+            MARGIN, 132 + BUTTON_SPACING, 380, BUTTON_HEIGHT);
+        addButton("2. Open a folder", ID_OPEN_FOLDER, MARGIN, 132 + 2 * BUTTON_SPACING, 380, BUTTON_HEIGHT);
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::buildNewVault()
+    {
+        addTitle("Start a new vault");
+        addNoticeLabel();
+
+        addLabel("Enter a name for the new vault (leave empty for the default \"Vault\"):",
+            MARGIN, CONTENT_TOP, CLIENT_WIDTH - 2 * MARGIN, 22);
+        m_initialFocus = addEdit(ID_NAME_EDIT, MARGIN, CONTENT_TOP + 26, 420, FIELD_HEIGHT);
+        addButton("Create vault", ID_CONFIRM, MARGIN, CONTENT_TOP + 70, 150, BUTTON_HEIGHT, true);
+        addButton("Go back", ID_BACK, MARGIN + 162, CONTENT_TOP + 70, 150, BUTTON_HEIGHT);
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::buildFolderList()
+    {
+        addTitle("Open a folder");
+        addNoticeLabel();
+
+        addLabel("Existing folders:", MARGIN, CONTENT_TOP, CLIENT_WIDTH - 2 * MARGIN, 22);
+        int y = CONTENT_TOP + 28;
+        addButton("0. Go back", ID_BACK, MARGIN, y, 440, ITEM_HEIGHT);
+        y += ITEM_SPACING;
+
+        for (std::size_t index = 0; index < m_folders.size(); ++index)
+        {
+            const HWND button = addButton(std::to_string(index + 1) + ". " + fileNameText(m_folders[index]),
+                ID_ITEM_BASE + static_cast<int>(index), MARGIN, y, 440, ITEM_HEIGHT);
+            if (m_initialFocus == nullptr)
+            {
+                m_initialFocus = button;
+            }
+            y += ITEM_SPACING;
+        }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::buildOpenedFolder()
+    {
+        addTitle("Folder: " + fileNameText(m_currentFolder));
+        addNoticeLabel();
+
+        m_initialFocus = addButton("0. Go back (close folder)", ID_BACK, MARGIN, 132, 380, BUTTON_HEIGHT);
+        addButton("1. Create a new safe", ID_CREATE_SAFE, MARGIN, 132 + BUTTON_SPACING, 380, BUTTON_HEIGHT);
+        addButton("2. Open a safe", ID_OPEN_SAFE, MARGIN, 132 + 2 * BUTTON_SPACING, 380, BUTTON_HEIGHT);
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::buildNewSafe()
+    {
+        addTitle("Folder: " + fileNameText(m_currentFolder) + " > Create a new safe");
+        addNoticeLabel();
+
+        int y = CONTENT_TOP;
+        addLabel("Enter a name for the new safe (must end in .vt):", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 22);
+        m_initialFocus = addEdit(ID_NAME_EDIT, MARGIN, y + 24, 420, FIELD_HEIGHT);
+        y += 60;
+
+        addLabel("Enter a password for the new safe:", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 22);
+        addEdit(ID_PASSWORD_EDIT, MARGIN, y + 24, 420, FIELD_HEIGHT, true);
+        y += 56;
+
+        m_lengthStrengthCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
+        y += 20;
+        m_contentStrengthCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
+        y += 30;
+
+        addLabel("Confirm the password for the new safe:", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 22);
+        addEdit(ID_CONFIRM_EDIT, MARGIN, y + 24, 420, FIELD_HEIGHT, true);
+        y += 68;
+
+        addButton("Create safe", ID_CONFIRM, MARGIN, y, 150, BUTTON_HEIGHT, true);
+        addButton("Go back", ID_BACK, MARGIN + 162, y, 150, BUTTON_HEIGHT);
+        updateStrengthDisplay();
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::buildSafeList()
+    {
+        addTitle("Folder: " + fileNameText(m_currentFolder) + " > Open a safe");
+        addNoticeLabel();
+
+        addLabel("Existing safes:", MARGIN, CONTENT_TOP, CLIENT_WIDTH - 2 * MARGIN, 22);
+        int y = CONTENT_TOP + 28;
+        addButton("0. Go back", ID_BACK, MARGIN, y, 440, ITEM_HEIGHT);
+        y += ITEM_SPACING;
+
+        for (std::size_t index = 0; index < m_safes.size(); ++index)
+        {
+            const HWND button = addButton(std::to_string(index + 1) + ". " + fileNameText(m_safes[index]),
+                ID_ITEM_BASE + static_cast<int>(index), MARGIN, y, 440, ITEM_HEIGHT);
+            if (m_initialFocus == nullptr)
+            {
+                m_initialFocus = button;
+            }
+            y += ITEM_SPACING;
+        }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::buildOpenSafe()
+    {
+        const std::string safeName = fileNameText(m_selectedSafePath);
+        addTitle("Folder: " + fileNameText(m_currentFolder) + " > Open a safe");
+        addNoticeLabel();
+
+        addLabel("Safe: " + safeName, MARGIN, CONTENT_TOP, CLIENT_WIDTH - 2 * MARGIN, 22);
+        addLabel("Enter the password for safe [" + safeName + "]:", MARGIN, CONTENT_TOP + 36,
+            CLIENT_WIDTH - 2 * MARGIN, 22);
+        m_initialFocus = addEdit(ID_PASSWORD_EDIT, MARGIN, CONTENT_TOP + 60, 420, FIELD_HEIGHT, true);
+        addButton("Open safe", ID_CONFIRM, MARGIN, CONTENT_TOP + 104, 150, BUTTON_HEIGHT, true);
+        addButton("Go back", ID_BACK, MARGIN + 162, CONTENT_TOP + 104, 150, BUTTON_HEIGHT);
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::buildOpenedSafe()
+    {
+        addTitle("Folder: " + fileNameText(m_currentFolder) + " > Safe: " + fileNameText(m_currentSafePath));
+        addNoticeLabel();
+
+        m_initialFocus = addButton("0. Go back (close safe)", ID_BACK, MARGIN, 132, 420, BUTTON_HEIGHT);
+        addButton("1. Check the safe app list", ID_VIEW_APPS, MARGIN, 132 + BUTTON_SPACING, 420, BUTTON_HEIGHT);
+        addButton("2. Add a new app", ID_ADD_APP, MARGIN, 132 + 2 * BUTTON_SPACING, 420, BUTTON_HEIGHT);
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::buildAppList()
+    {
+        const std::string safeName = fileNameText(m_currentSafePath);
+        addTitle("Folder: " + fileNameText(m_currentFolder) + " > Safe: " + safeName + " > App list");
+        addNoticeLabel();
+
+        addLabel("Apps in safe [" + safeName + "]:", MARGIN, CONTENT_TOP, CLIENT_WIDTH - 2 * MARGIN, 22);
+        int y = CONTENT_TOP + 28;
+        addButton("0. Go back", ID_BACK, MARGIN, y, 440, ITEM_HEIGHT);
+        y += ITEM_SPACING;
+
+        for (std::size_t index = 0; index < m_appNames.size(); ++index)
+        {
+            const HWND button = addButton(std::to_string(index + 1) + ". " + m_appNames[index],
+                ID_ITEM_BASE + static_cast<int>(index), MARGIN, y, 440, ITEM_HEIGHT);
+            if (m_initialFocus == nullptr)
+            {
+                m_initialFocus = button;
+            }
+            y += ITEM_SPACING;
+        }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::buildAppEntry()
+    {
+        const auto iterator = m_contents.apps.find(m_currentAppName);
+        const Safe::AppEntry* entry = iterator == m_contents.apps.end() ? nullptr : &iterator->second;
+        const std::string username = entry == nullptr ? std::string{} : entry->username;
+        const std::string password = entry == nullptr ? std::string{} : entry->password;
+
+        addTitle("Folder: " + fileNameText(m_currentFolder) + " > Safe: " +
+            fileNameText(m_currentSafePath) + " > App: " + m_currentAppName);
+        addNoticeLabel();
+
+        addLabel("App: " + m_currentAppName, MARGIN, CONTENT_TOP, CLIENT_WIDTH - 2 * MARGIN, 22);
+        addLabel("Username: " + username, MARGIN, CONTENT_TOP + 30, CLIENT_WIDTH - 2 * MARGIN, 22);
+        addLabel("Password: " + password, MARGIN, CONTENT_TOP + 60, CLIENT_WIDTH - 2 * MARGIN, 22);
+        addButton("0. Go back", ID_BACK, MARGIN, CONTENT_TOP + 110, 420, BUTTON_HEIGHT);
+        m_initialFocus = GetDlgItem(m_hwnd, ID_BACK);
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::buildAddApp()
+    {
+        addTitle("Folder: " + fileNameText(m_currentFolder) + " > Safe: " +
+            fileNameText(m_currentSafePath) + " > Add a new app");
+        addNoticeLabel();
+
+        int y = CONTENT_TOP;
+        addLabel("Enter a name for the new app:", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 22);
+        m_initialFocus = addEdit(ID_NAME_EDIT, MARGIN, y + 24, 420, FIELD_HEIGHT);
+        y += 60;
+
+        addLabel("Enter the username for the new app:", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 22);
+        addEdit(ID_USERNAME_EDIT, MARGIN, y + 24, 420, FIELD_HEIGHT);
+        y += 60;
+
+        addLabel("Enter a password for the new app:", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 22);
+        addEdit(ID_PASSWORD_EDIT, MARGIN, y + 24, 420, FIELD_HEIGHT, true);
+        y += 56;
+
+        m_lengthStrengthCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
+        y += 20;
+        m_contentStrengthCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
+        y += 30;
+
+        addLabel("Confirm the password for the new app:", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 22);
+        addEdit(ID_CONFIRM_EDIT, MARGIN, y + 24, 420, FIELD_HEIGHT, true);
+        y += 68;
+
+        addButton("Add app", ID_CONFIRM, MARGIN, y, 150, BUTTON_HEIGHT, true);
+        addButton("Go back", ID_BACK, MARGIN + 162, y, 150, BUTTON_HEIGHT);
+        updateStrengthDisplay();
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::openFolderList()
+    {
+        try
+        {
+            m_folders = Safe::Safe::listVaultFolders(m_appDir);
+        }
+        catch (const std::exception& error)
+        {
+            setNotice(std::string("Could not list vault folders: ") + error.what());
+            return;
+        }
+
+        if (m_folders.empty())
+        {
+            setNotice("No vault folders exist yet. Start a new vault first.");
+            return;
+        }
+        showScreen(Screen::FolderList);
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::createVault()
+    {
+        std::string name = Core::trim(editText(ID_NAME_EDIT));
+        if (name.empty())
+        {
+            name = std::string(Safe::Safe::VAULT_DIR_NAME);
+        }
+
+        try
+        {
+            if (!Safe::Safe::isValidVaultFolderName(name))
+            {
+                setNotice("Invalid vault name [" + name +
+                    "]. Use a single folder name without reserved characters.");
+                return;
+            }
+
+            const std::filesystem::path folderPath = m_appDir / name;
+            std::error_code ec;
+            if (std::filesystem::exists(folderPath, ec) && !ec)
+            {
+                setNotice("A vault folder named [" + name + "] already exists at " + pathText(folderPath));
+                return;
+            }
+
+            Safe::Safe safe(m_appDir, name);
+            m_notice = "Created vault folder [" + name + "] at " + pathText(safe.vaultDir()) +
+                "\nOpen the folder to create a new safe.";
+            showScreen(Screen::MainMenu);
+        }
+        catch (const std::exception& error)
+        {
+            setNotice(std::string("Could not create vault: ") + error.what());
+        }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::openSafeList()
+    {
+        const std::string vaultName = fileNameText(m_currentFolder);
+        try
+        {
+            m_safes = Safe::Safe::listSafeFiles(m_currentFolder);
+        }
+        catch (const std::exception& error)
+        {
+            setNotice(std::string("Could not list safes: ") + error.what());
+            return;
+        }
+
+        if (m_safes.empty())
+        {
+            setNotice("No safes exist yet in vault [" + vaultName + "]. Create a new safe first.");
+            return;
+        }
+        showScreen(Screen::SafeList);
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::createSafe()
+    {
+        const std::string vaultName = fileNameText(m_currentFolder);
+        const std::string name = Core::trim(editText(ID_NAME_EDIT));
+
+        try
+        {
+            if (!Safe::Safe::isValidVaultFileName(name))
+            {
+                setNotice("Invalid safe name [" + name + "]. Expected a plain file name ending in .vt.");
+                return;
+            }
+
+            const std::filesystem::path safePath = m_currentFolder / name;
+            std::error_code ec;
+            if (std::filesystem::exists(safePath, ec) && !ec)
+            {
+                setNotice("A safe named [" + name + "] already exists in vault [" + vaultName + "]");
+                return;
+            }
+
+            const std::string password = editText(ID_PASSWORD_EDIT);
+            if (password.empty())
+            {
+                setNotice("Password cannot be empty.");
+                return;
+            }
+
+            const std::string confirmation = editText(ID_CONFIRM_EDIT);
+            if (password != confirmation)
+            {
+                if (promptPasswordRetry(m_hwnd))
+                {
+                    setEditText(ID_PASSWORD_EDIT, {});
+                    setEditText(ID_CONFIRM_EDIT, {});
+                    updateStrengthDisplay();
+                    if (HWND passwordEdit = GetDlgItem(m_hwnd, ID_PASSWORD_EDIT))
+                    {
+                        SetFocus(passwordEdit);
+                    }
+                    return;
+                }
+
+                m_notice = "Passwords do not match. Safe [" + name + "] was not created.";
+                showScreen(Screen::OpenedFolder);
+                return;
+            }
+
+            Safe::Safe safe(m_appDir, vaultName);
+            safe.createNewSafeFile(name, password);
+            m_notice = "Created safe [" + name + "] in vault [" + vaultName + "]";
+            showScreen(Screen::OpenedFolder);
+        }
+        catch (const std::exception& error)
+        {
+            setNotice(std::string("Could not create safe: ") + error.what());
+        }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::openSafe()
+    {
+        const std::string safeName = fileNameText(m_selectedSafePath);
+        const std::string password = editText(ID_PASSWORD_EDIT);
+
+        try
+        {
+            Safe::SafeContents contents = Safe::SafeFile::load(m_selectedSafePath, password);
+            m_currentSafePath = m_selectedSafePath;
+            m_safePassword = password;
+            m_contents = std::move(contents);
+            showScreen(Screen::OpenedSafe);
+        }
+        catch (const Safe::AuthenticationError&)
+        {
+            m_notice = "Incorrect password for safe [" + safeName + "]";
+            showScreen(Screen::SafeList);
+        }
+        catch (const std::exception& error)
+        {
+            m_notice = "Could not open safe [" + safeName + "]: " + error.what();
+            showScreen(Screen::SafeList);
+        }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::openAppList()
+    {
+        const std::string safeName = fileNameText(m_currentSafePath);
+        if (m_contents.apps.empty())
+        {
+            setNotice("Safe [" + safeName + "] has no apps yet.");
+            return;
+        }
+
+        m_appNames.clear();
+        for (const auto& [appName, entry] : m_contents.apps)
+        {
+            (void)entry;
+            m_appNames.push_back(appName);
+        }
+        showScreen(Screen::AppList);
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::addApp()
+    {
+        const std::string safeName = fileNameText(m_currentSafePath);
+        const std::string appName = Core::trim(editText(ID_NAME_EDIT));
+        if (appName.empty())
+        {
+            setNotice("App name cannot be empty.");
+            return;
+        }
+        if (m_contents.apps.contains(appName))
+        {
+            setNotice("An app named [" + appName + "] already exists in safe [" + safeName + "]");
+            return;
+        }
+
+        const std::string username = Core::trim(editText(ID_USERNAME_EDIT));
+        if (username.empty())
+        {
+            setNotice("Username cannot be empty.");
+            return;
+        }
+
+        const std::string password = editText(ID_PASSWORD_EDIT);
+        if (password.empty())
+        {
+            setNotice("Password cannot be empty.");
+            return;
+        }
+
+        const std::string confirmation = editText(ID_CONFIRM_EDIT);
+        if (password != confirmation)
+        {
+            if (promptPasswordRetry(m_hwnd))
+            {
+                setEditText(ID_PASSWORD_EDIT, {});
+                setEditText(ID_CONFIRM_EDIT, {});
+                updateStrengthDisplay();
+                if (HWND passwordEdit = GetDlgItem(m_hwnd, ID_PASSWORD_EDIT))
+                {
+                    SetFocus(passwordEdit);
+                }
+                return;
+            }
+
+            m_notice = "Passwords do not match. App [" + appName +
+                "] was not added to safe [" + safeName + "].";
+            showScreen(Screen::OpenedSafe);
+            return;
+        }
+
+        try
+        {
+            Safe::SafeContents updated = m_contents;
+            updated.apps[appName] = Safe::AppEntry{username, password};
+            Safe::SafeFile::save(m_currentSafePath, updated, m_safePassword);
+            m_contents = std::move(updated);
+            m_notice = "Added app [" + appName + "] to safe [" + safeName + "]";
+            showScreen(Screen::OpenedSafe);
+        }
+        catch (const std::exception& error)
+        {
+            setNotice(std::string("Could not add app: ") + error.what());
+        }
+    }
+}

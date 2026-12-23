@@ -53,7 +53,5 @@ namespace Cli
             const std::string& appName, const Safe::AppEntry& entry);
         void addAppToSafe(const std::filesystem::path& safePath, const std::string& safePassword,
             Safe::SafeContents& contents);
-
-        static std::string trim(const std::string& text);
     };
 }
