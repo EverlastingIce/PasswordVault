@@ -57,6 +57,13 @@ namespace Safe
             return stream.str();
         }
 
+        struct KdfParameters
+        {
+            std::uint32_t memoryKiB{};
+            std::uint32_t iterations{};
+            std::uint32_t parallelism{};
+        };
+
         const Json& requireMember(const Json& object, const std::string& member, const std::string& context)
         {
             if (!object.is_object())
@@ -70,6 +77,16 @@ namespace Safe
                 fail(context + " is missing required field [" + member + "]");
             }
             return *iterator;
+        }
+
+        const Json& requireObject(const Json& object, const std::string& member, const std::string& context)
+        {
+            const Json& value = requireMember(object, member, context);
+            if (!value.is_object())
+            {
+                fail(context + " field [" + member + "] must be a JSON object");
+            }
+            return value;
         }
 
         std::string requireString(const Json& object, const std::string& member, const std::string& context)
@@ -106,6 +123,18 @@ namespace Safe
                 fail(context + " field [" + member + "] is out of range");
             }
             return static_cast<std::uint32_t>(raw);
+        }
+
+        Json parseJsonDocument(const std::string& jsonText, std::string_view context)
+        {
+            try
+            {
+                return Json::parse(jsonText);
+            }
+            catch (const Json::parse_error& error)
+            {
+                throw std::runtime_error(std::string(context) + " is not valid JSON: " + error.what());
+            }
         }
 
         std::string base64Encode(const std::uint8_t* data, std::size_t size)
@@ -273,24 +302,22 @@ namespace Safe
             std::size_t m_size;
         };
 
-        std::string buildAdditionalData(std::string_view saltBase64, std::uint32_t memoryKiB,
-            std::uint32_t iterations, std::uint32_t parallelism)
+        std::string buildAdditionalData(std::string_view saltBase64, const KdfParameters& kdf)
         {
             std::ostringstream stream;
             stream << "password-vault-safe"
                    << "|version=" << formatNumber(SafeFile::CURRENT_VERSION)
                    << "|kdf=" << KDF_ALGORITHM
                    << "|salt=" << saltBase64
-                   << "|memoryKiB=" << memoryKiB
-                   << "|iterations=" << iterations
-                   << "|parallelism=" << parallelism
+                   << "|memoryKiB=" << kdf.memoryKiB
+                   << "|iterations=" << kdf.iterations
+                   << "|parallelism=" << kdf.parallelism
                    << "|cipher=" << CIPHER_ALGORITHM;
             return stream.str();
         }
 
         void deriveKey(const std::string& password, const std::uint8_t* salt, std::size_t saltSize,
-            std::uint32_t memoryKiB, std::uint32_t iterations, std::uint32_t parallelism,
-            std::uint8_t* key)
+            const KdfParameters& kdf, std::uint8_t* key)
         {
             if (password.size() > std::numeric_limits<std::uint32_t>::max())
             {
@@ -298,7 +325,7 @@ namespace Safe
             }
 
             constexpr std::size_t UINT64S_PER_ARGON2_BLOCK{1024 / sizeof(std::uint64_t)};
-            const std::size_t workAreaSize = static_cast<std::size_t>(memoryKiB) * UINT64S_PER_ARGON2_BLOCK;
+            const std::size_t workAreaSize = static_cast<std::size_t>(kdf.memoryKiB) * UINT64S_PER_ARGON2_BLOCK;
 
             std::vector<std::uint64_t> workArea;
             try
@@ -312,9 +339,9 @@ namespace Safe
 
             crypto_argon2_config config{};
             config.algorithm = CRYPTO_ARGON2_ID;
-            config.nb_blocks = memoryKiB;
-            config.nb_passes = iterations;
-            config.nb_lanes = parallelism;
+            config.nb_blocks = kdf.memoryKiB;
+            config.nb_passes = kdf.iterations;
+            config.nb_lanes = kdf.parallelism;
 
             crypto_argon2_inputs inputs{};
             inputs.pass = reinterpret_cast<const std::uint8_t*>(password.data());
@@ -344,15 +371,7 @@ namespace Safe
 
         SafeContents fromPayloadJson(const std::string& jsonText)
         {
-            Json document;
-            try
-            {
-                document = Json::parse(jsonText);
-            }
-            catch (const Json::parse_error& error)
-            {
-                throw std::runtime_error(std::string("Decrypted safe payload is not valid JSON: ") + error.what());
-            }
+            const Json document = parseJsonDocument(jsonText, "Decrypted safe payload");
 
             try
             {
@@ -361,11 +380,7 @@ namespace Safe
                     fail("Safe payload root must be a JSON object");
                 }
 
-                const Json& appsValue = requireMember(document, "apps", "Safe payload");
-                if (!appsValue.is_object())
-                {
-                    fail("Safe payload field [apps] must be a JSON object");
-                }
+                const Json& appsValue = requireObject(document, "apps", "Safe payload");
 
                 SafeContents contents;
                 for (const auto& [appName, appValue] : appsValue.items())
@@ -389,6 +404,192 @@ namespace Safe
                 throw std::runtime_error(std::string("Invalid safe payload: ") + error.what());
             }
         }
+
+        Json buildKdfJson(std::string_view saltBase64, const KdfParameters& kdf)
+        {
+            Json kdfJson = Json::object();
+            kdfJson["algorithm"] = std::string(KDF_ALGORITHM);
+            kdfJson["salt"] = std::string(saltBase64);
+            kdfJson["memoryKiB"] = kdf.memoryKiB;
+            kdfJson["iterations"] = kdf.iterations;
+            kdfJson["parallelism"] = kdf.parallelism;
+            return kdfJson;
+        }
+
+        Json buildCipherJson(std::string_view nonceBase64, const std::vector<std::uint8_t>& sealed)
+        {
+            Json cipherJson = Json::object();
+            cipherJson["algorithm"] = std::string(CIPHER_ALGORITHM);
+            cipherJson["nonce"] = std::string(nonceBase64);
+            cipherJson["ciphertext"] = base64Encode(sealed.data(), sealed.size());
+            return cipherJson;
+        }
+
+        std::string buildEnvelopeJson(std::string_view saltBase64, const KdfParameters& kdf,
+            std::string_view nonceBase64, const std::vector<std::uint8_t>& sealed)
+        {
+            Json document = Json::object();
+            document["version"] = SafeFile::CURRENT_VERSION;
+            document["kdf"] = buildKdfJson(saltBase64, kdf);
+            document["cipher"] = buildCipherJson(nonceBase64, sealed);
+            return document.dump(2) + "\n";
+        }
+
+        struct ParsedKdf
+        {
+            KdfParameters parameters{};
+            std::vector<std::uint8_t> salt{};
+            std::string canonicalSaltBase64{};
+        };
+
+        struct ParsedCipher
+        {
+            std::vector<std::uint8_t> nonce{};
+            std::vector<std::uint8_t> sealed{};
+        };
+
+        struct ParsedEnvelope
+        {
+            ParsedKdf kdf{};
+            ParsedCipher cipher{};
+        };
+
+        void validateKdfParameters(const KdfParameters& kdf)
+        {
+            if (kdf.memoryKiB < MIN_MEMORY_KIB || kdf.memoryKiB > MAX_MEMORY_KIB)
+            {
+                fail("Safe file kdf field [memoryKiB] is outside the allowed range");
+            }
+            if (kdf.iterations < MIN_ITERATIONS || kdf.iterations > MAX_ITERATIONS)
+            {
+                fail("Safe file kdf field [iterations] is outside the allowed range");
+            }
+            if (kdf.parallelism != SUPPORTED_PARALLELISM)
+            {
+                fail("Unsupported Argon2 parallelism [" + std::to_string(kdf.parallelism) + "]");
+            }
+        }
+
+        ParsedKdf parseKdf(const Json& document)
+        {
+            const Json& kdfValue = requireObject(document, "kdf", "Safe file");
+            const std::string kdfAlgorithm = requireString(kdfValue, "algorithm", "Safe file kdf");
+            if (kdfAlgorithm != KDF_ALGORITHM)
+            {
+                fail("Unsupported KDF algorithm [" + kdfAlgorithm + "]");
+            }
+
+            const std::string saltText = requireString(kdfValue, "salt", "Safe file kdf");
+            ParsedKdf kdf;
+            kdf.parameters.memoryKiB = requireUint32(kdfValue, "memoryKiB", "Safe file kdf");
+            kdf.parameters.iterations = requireUint32(kdfValue, "iterations", "Safe file kdf");
+            kdf.parameters.parallelism = requireUint32(kdfValue, "parallelism", "Safe file kdf");
+            validateKdfParameters(kdf.parameters);
+
+            kdf.salt = base64Decode(saltText, "kdf.salt");
+            if (kdf.salt.size() != SALT_BYTES)
+            {
+                fail("Safe file field [kdf.salt] must decode to 16 bytes");
+            }
+            kdf.canonicalSaltBase64 = base64Encode(kdf.salt.data(), kdf.salt.size());
+            return kdf;
+        }
+
+        ParsedCipher parseCipher(const Json& document)
+        {
+            const Json& cipherValue = requireObject(document, "cipher", "Safe file");
+            const std::string cipherAlgorithm = requireString(cipherValue, "algorithm", "Safe file cipher");
+            if (cipherAlgorithm != CIPHER_ALGORITHM)
+            {
+                fail("Unsupported cipher algorithm [" + cipherAlgorithm + "]");
+            }
+
+            const std::string nonceText = requireString(cipherValue, "nonce", "Safe file cipher");
+            const std::string ciphertextText = requireString(cipherValue, "ciphertext", "Safe file cipher");
+
+            ParsedCipher cipher;
+            cipher.nonce = base64Decode(nonceText, "cipher.nonce");
+            if (cipher.nonce.size() != NONCE_BYTES)
+            {
+                fail("Safe file field [cipher.nonce] must decode to 24 bytes");
+            }
+            cipher.sealed = base64Decode(ciphertextText, "cipher.ciphertext");
+            if (cipher.sealed.size() <= TAG_BYTES)
+            {
+                fail("Safe file field [cipher.ciphertext] must contain ciphertext followed by a 16-byte tag");
+            }
+            return cipher;
+        }
+
+        void validateVersion(const Json& document)
+        {
+            const Json& versionValue = requireMember(document, "version", "Safe file");
+            if (!versionValue.is_number())
+            {
+                fail("Safe file field [version] must be a number");
+            }
+            const double version = versionValue.get<double>();
+            if (version != SafeFile::CURRENT_VERSION)
+            {
+                fail("Unsupported safe file version [" + formatNumber(version) + "]; expected version " +
+                    formatNumber(SafeFile::CURRENT_VERSION));
+            }
+        }
+
+        ParsedEnvelope parseEnvelope(const Json& document)
+        {
+            if (!document.is_object())
+            {
+                fail("Safe file root must be a JSON object");
+            }
+            validateVersion(document);
+
+            ParsedEnvelope envelope;
+            envelope.kdf = parseKdf(document);
+            envelope.cipher = parseCipher(document);
+            return envelope;
+        }
+
+        std::vector<std::uint8_t> encryptPayload(std::string_view payload,
+            const std::array<std::uint8_t, KEY_BYTES>& key,
+            const std::array<std::uint8_t, NONCE_BYTES>& nonce, std::string_view additionalData)
+        {
+            std::vector<std::uint8_t> ciphertext(payload.size());
+            std::array<std::uint8_t, TAG_BYTES> tag{};
+            crypto_aead_lock(ciphertext.data(), tag.data(), key.data(), nonce.data(),
+                reinterpret_cast<const std::uint8_t*>(additionalData.data()), additionalData.size(),
+                reinterpret_cast<const std::uint8_t*>(payload.data()), payload.size());
+
+            // Append the detached Poly1305 tag to the ciphertext to match the
+            // conventional AEAD ciphertext||tag layout.
+            std::vector<std::uint8_t> sealed;
+            sealed.reserve(ciphertext.size() + tag.size());
+            sealed.insert(sealed.end(), ciphertext.begin(), ciphertext.end());
+            sealed.insert(sealed.end(), tag.begin(), tag.end());
+            return sealed;
+        }
+
+        SafeContents decryptPayload(const ParsedCipher& cipher,
+            const std::array<std::uint8_t, KEY_BYTES>& key, std::string_view additionalData)
+        {
+            // The last 16 bytes of sealed are the Poly1305 tag; the rest is ciphertext.
+            const std::size_t encryptedSize = cipher.sealed.size() - TAG_BYTES;
+            std::vector<std::uint8_t> plaintext(encryptedSize);
+            SensitiveBufferGuard plaintextGuard{plaintext.data(), plaintext.size()};
+
+            const int unlockResult = crypto_aead_unlock(plaintext.data(),
+                cipher.sealed.data() + encryptedSize, key.data(), cipher.nonce.data(),
+                reinterpret_cast<const std::uint8_t*>(additionalData.data()), additionalData.size(),
+                cipher.sealed.data(), encryptedSize);
+            if (unlockResult != 0)
+            {
+                throw AuthenticationError("Incorrect password or corrupted safe file.");
+            }
+
+            std::string payload(reinterpret_cast<const char*>(plaintext.data()), plaintext.size());
+            SensitiveBufferGuard payloadGuard{payload.data(), payload.size()};
+            return fromPayloadJson(payload);
+        }
     }
 
     SafeContents SafeFile::create()
@@ -403,6 +604,7 @@ namespace Safe
             throw std::invalid_argument("Password cannot be empty.");
         }
 
+        const KdfParameters kdf{DEFAULT_MEMORY_KIB, DEFAULT_ITERATIONS, DEFAULT_PARALLELISM};
         std::array<std::uint8_t, SALT_BYTES> salt{};
         std::array<std::uint8_t, NONCE_BYTES> nonce{};
         fillRandom(salt.data(), salt.size());
@@ -410,139 +612,27 @@ namespace Safe
 
         std::array<std::uint8_t, KEY_BYTES> key{};
         SensitiveBufferGuard keyGuard{key.data(), key.size()};
-        deriveKey(password, salt.data(), salt.size(), DEFAULT_MEMORY_KIB, DEFAULT_ITERATIONS,
-            DEFAULT_PARALLELISM, key.data());
+        deriveKey(password, salt.data(), salt.size(), kdf, key.data());
 
         const std::string saltBase64 = base64Encode(salt.data(), salt.size());
         const std::string nonceBase64 = base64Encode(nonce.data(), nonce.size());
-        const std::string additionalData =
-            buildAdditionalData(saltBase64, DEFAULT_MEMORY_KIB, DEFAULT_ITERATIONS, DEFAULT_PARALLELISM);
 
         std::string payload = toPayloadJson(contents);
         SensitiveBufferGuard payloadGuard{payload.data(), payload.size()};
 
-        std::vector<std::uint8_t> ciphertext(payload.size());
-        std::array<std::uint8_t, TAG_BYTES> tag{};
-        crypto_aead_lock(ciphertext.data(), tag.data(), key.data(), nonce.data(),
-            reinterpret_cast<const std::uint8_t*>(additionalData.data()), additionalData.size(),
-            reinterpret_cast<const std::uint8_t*>(payload.data()), payload.size());
+        const std::string additionalData = buildAdditionalData(saltBase64, kdf);
+        const std::vector<std::uint8_t> sealed = encryptPayload(payload, key, nonce, additionalData);
 
-        // Append the detached Poly1305 tag to the ciphertext to match the
-        // conventional AEAD ciphertext||tag layout.
-        std::vector<std::uint8_t> sealed;
-        sealed.reserve(ciphertext.size() + tag.size());
-        sealed.insert(sealed.end(), ciphertext.begin(), ciphertext.end());
-        sealed.insert(sealed.end(), tag.begin(), tag.end());
-
-        Json kdf = Json::object();
-        kdf["algorithm"] = std::string(KDF_ALGORITHM);
-        kdf["salt"] = saltBase64;
-        kdf["memoryKiB"] = DEFAULT_MEMORY_KIB;
-        kdf["iterations"] = DEFAULT_ITERATIONS;
-        kdf["parallelism"] = DEFAULT_PARALLELISM;
-
-        Json cipher = Json::object();
-        cipher["algorithm"] = std::string(CIPHER_ALGORITHM);
-        cipher["nonce"] = nonceBase64;
-        cipher["ciphertext"] = base64Encode(sealed.data(), sealed.size());
-
-        Json document = Json::object();
-        document["version"] = CURRENT_VERSION;
-        document["kdf"] = std::move(kdf);
-        document["cipher"] = std::move(cipher);
-
-        return document.dump(2) + "\n";
+        return buildEnvelopeJson(saltBase64, kdf, nonceBase64, sealed);
     }
 
     SafeContents SafeFile::decryptFromJson(const std::string& jsonText, const std::string& password)
     {
-        Json document;
-        try
-        {
-            document = Json::parse(jsonText);
-        }
-        catch (const Json::parse_error& error)
-        {
-            throw std::runtime_error(std::string("Safe file is not valid JSON: ") + error.what());
-        }
+        const Json document = parseJsonDocument(jsonText, "Safe file");
 
         try
         {
-            if (!document.is_object())
-            {
-                fail("Safe file root must be a JSON object");
-            }
-
-            const Json& versionValue = requireMember(document, "version", "Safe file");
-            if (!versionValue.is_number())
-            {
-                fail("Safe file field [version] must be a number");
-            }
-            const double version = versionValue.get<double>();
-            if (version != CURRENT_VERSION)
-            {
-                fail("Unsupported safe file version [" + formatNumber(version) + "]; expected version " +
-                    formatNumber(CURRENT_VERSION));
-            }
-
-            const Json& kdfValue = requireMember(document, "kdf", "Safe file");
-            if (!kdfValue.is_object())
-            {
-                fail("Safe file field [kdf] must be a JSON object");
-            }
-            const std::string kdfAlgorithm = requireString(kdfValue, "algorithm", "Safe file kdf");
-            if (kdfAlgorithm != KDF_ALGORITHM)
-            {
-                fail("Unsupported KDF algorithm [" + kdfAlgorithm + "]");
-            }
-            const std::string saltText = requireString(kdfValue, "salt", "Safe file kdf");
-            const std::uint32_t memoryKiB = requireUint32(kdfValue, "memoryKiB", "Safe file kdf");
-            const std::uint32_t iterations = requireUint32(kdfValue, "iterations", "Safe file kdf");
-            const std::uint32_t parallelism = requireUint32(kdfValue, "parallelism", "Safe file kdf");
-
-            if (memoryKiB < MIN_MEMORY_KIB || memoryKiB > MAX_MEMORY_KIB)
-            {
-                fail("Safe file kdf field [memoryKiB] is outside the allowed range");
-            }
-            if (iterations < MIN_ITERATIONS || iterations > MAX_ITERATIONS)
-            {
-                fail("Safe file kdf field [iterations] is outside the allowed range");
-            }
-            if (parallelism != SUPPORTED_PARALLELISM)
-            {
-                fail("Unsupported Argon2 parallelism [" + std::to_string(parallelism) + "]");
-            }
-
-            const std::vector<std::uint8_t> salt = base64Decode(saltText, "kdf.salt");
-            if (salt.size() != SALT_BYTES)
-            {
-                fail("Safe file field [kdf.salt] must decode to 16 bytes");
-            }
-
-            const Json& cipherValue = requireMember(document, "cipher", "Safe file");
-            if (!cipherValue.is_object())
-            {
-                fail("Safe file field [cipher] must be a JSON object");
-            }
-            const std::string cipherAlgorithm = requireString(cipherValue, "algorithm", "Safe file cipher");
-            if (cipherAlgorithm != CIPHER_ALGORITHM)
-            {
-                fail("Unsupported cipher algorithm [" + cipherAlgorithm + "]");
-            }
-            const std::string nonceText = requireString(cipherValue, "nonce", "Safe file cipher");
-            const std::string ciphertextText = requireString(cipherValue, "ciphertext", "Safe file cipher");
-
-            const std::vector<std::uint8_t> nonce = base64Decode(nonceText, "cipher.nonce");
-            if (nonce.size() != NONCE_BYTES)
-            {
-                fail("Safe file field [cipher.nonce] must decode to 24 bytes");
-            }
-            const std::vector<std::uint8_t> sealed = base64Decode(ciphertextText, "cipher.ciphertext");
-            if (sealed.size() <= TAG_BYTES)
-            {
-                fail("Safe file field [cipher.ciphertext] must contain ciphertext followed by a 16-byte tag");
-            }
-
+            const ParsedEnvelope envelope = parseEnvelope(document);
             if (password.empty())
             {
                 throw AuthenticationError("Incorrect password or corrupted safe file.");
@@ -550,29 +640,12 @@ namespace Safe
 
             std::array<std::uint8_t, KEY_BYTES> key{};
             SensitiveBufferGuard keyGuard{key.data(), key.size()};
-            deriveKey(password, salt.data(), salt.size(), memoryKiB, iterations, parallelism, key.data());
+            deriveKey(password, envelope.kdf.salt.data(), envelope.kdf.salt.size(),
+                envelope.kdf.parameters, key.data());
 
-            const std::string canonicalSalt = base64Encode(salt.data(), salt.size());
-            const std::string additionalData =
-                buildAdditionalData(canonicalSalt, memoryKiB, iterations, parallelism);
-
-            // The last 16 bytes of sealed are the Poly1305 tag; the rest is ciphertext.
-            const std::size_t encryptedSize = sealed.size() - TAG_BYTES;
-            std::vector<std::uint8_t> plaintext(encryptedSize);
-            SensitiveBufferGuard plaintextGuard{plaintext.data(), plaintext.size()};
-
-            const int unlockResult = crypto_aead_unlock(plaintext.data(), sealed.data() + encryptedSize,
-                key.data(), nonce.data(),
-                reinterpret_cast<const std::uint8_t*>(additionalData.data()), additionalData.size(),
-                sealed.data(), encryptedSize);
-            if (unlockResult != 0)
-            {
-                throw AuthenticationError("Incorrect password or corrupted safe file.");
-            }
-
-            std::string payload(reinterpret_cast<const char*>(plaintext.data()), plaintext.size());
-            SensitiveBufferGuard payloadGuard{payload.data(), payload.size()};
-            return fromPayloadJson(payload);
+            const std::string additionalData = buildAdditionalData(
+                envelope.kdf.canonicalSaltBase64, envelope.kdf.parameters);
+            return decryptPayload(envelope.cipher, key, additionalData);
         }
         catch (const AuthenticationError&)
         {
