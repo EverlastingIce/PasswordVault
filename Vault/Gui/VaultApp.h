@@ -121,6 +121,7 @@ namespace Gui
         void openSafe();
         void openAppList();
         void addApp();
+        void copyAppField(bool password);
 
         HINSTANCE m_instance;
         std::filesystem::path m_appDir;

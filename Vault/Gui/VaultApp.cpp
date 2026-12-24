@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <commctrl.h>
+#include <cstring>
 #include <exception>
 #include <string_view>
 #include <utility>
@@ -47,6 +48,8 @@ namespace Gui
     constexpr int ID_VIEW_APPS{7};
     constexpr int ID_ADD_APP{8};
     constexpr int ID_CONFIRM{9};
+    constexpr int ID_COPY_USERNAME{10};
+    constexpr int ID_COPY_PASSWORD{11};
     constexpr int ID_ITEM_BASE{1000};
 
     constexpr int ID_NAME_EDIT{200};
@@ -101,6 +104,47 @@ namespace Gui
     {
         const std::wstring wideText = widen(text);
         SendMessageW(control, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(wideText.c_str()));
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    static bool copyTextToClipboard(HWND owner, std::string_view text)
+    {
+        const std::wstring wideText = widen(text);
+        const SIZE_T bytes = (wideText.size() + 1) * sizeof(wchar_t);
+
+        if (OpenClipboard(owner) == FALSE)
+        {
+            return false;
+        }
+
+        bool copied = false;
+        if (EmptyClipboard() != FALSE)
+        {
+            HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes);
+            if (memory != nullptr)
+            {
+                void* target = GlobalLock(memory);
+                if (target != nullptr)
+                {
+                    std::memcpy(target, wideText.c_str(), bytes);
+                    GlobalUnlock(memory);
+                    if (SetClipboardData(CF_UNICODETEXT, memory) != nullptr)
+                    {
+                        copied = true;
+                    }
+                    else
+                    {
+                        GlobalFree(memory);
+                    }
+                }
+                else
+                {
+                    GlobalFree(memory);
+                }
+            }
+        }
+        CloseClipboard();
+        return copied;
     }
 
     ////////////////////////////////////////////////////////////////////////////////
@@ -444,6 +488,16 @@ namespace Gui
             if (commandId == ID_CONFIRM)
             {
                 addApp();
+            }
+            break;
+        case Screen::AppEntry:
+            if (commandId == ID_COPY_USERNAME)
+            {
+                copyAppField(false);
+            }
+            else if (commandId == ID_COPY_PASSWORD)
+            {
+                copyAppField(true);
             }
             break;
         default:
@@ -1158,10 +1212,17 @@ namespace Gui
         addNavigation();
         addNoticeLabel();
 
+        constexpr int COPY_BUTTON_WIDTH{170};
+        const int copyButtonX = CLIENT_WIDTH - MARGIN - COPY_BUTTON_WIDTH;
+        const int labelWidth = copyButtonX - MARGIN - 12;
+
         addLabel("App: " + m_currentAppName, MARGIN, CONTENT_TOP, CLIENT_WIDTH - 2 * MARGIN, 22);
-        addLabel("Username: " + username, MARGIN, CONTENT_TOP + 30, CLIENT_WIDTH - 2 * MARGIN, 22);
-        addLabel("Password: " + password, MARGIN, CONTENT_TOP + 60, CLIENT_WIDTH - 2 * MARGIN, 22);
-        m_initialFocus = GetDlgItem(m_hwnd, ID_BACK);
+        addLabel("Username: " + username, MARGIN, CONTENT_TOP + 36, labelWidth, 22);
+        addButton("Copy username", ID_COPY_USERNAME, copyButtonX, CONTENT_TOP + 28,
+            COPY_BUTTON_WIDTH, BUTTON_HEIGHT);
+        addLabel("Password: " + password, MARGIN, CONTENT_TOP + 84, labelWidth, 22);
+        m_initialFocus = addButton("Copy password", ID_COPY_PASSWORD, copyButtonX,
+            CONTENT_TOP + 76, COPY_BUTTON_WIDTH, BUTTON_HEIGHT);
     }
 
     ////////////////////////////////////////////////////////////////////////////////
@@ -1457,5 +1518,31 @@ namespace Gui
         {
             setNotice(std::string("Could not add app: ") + error.what());
         }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::copyAppField(bool password)
+    {
+        const auto iterator = m_contents.apps.find(m_currentAppName);
+        if (iterator == m_contents.apps.end())
+        {
+            return;
+        }
+
+        const std::string& value = password ? iterator->second.password : iterator->second.username;
+        const char* fieldName = password ? "password" : "username";
+        if (value.empty())
+        {
+            setNotice(std::string("The ") + fieldName + " is empty.");
+            return;
+        }
+
+        if (!copyTextToClipboard(m_hwnd, value))
+        {
+            setNotice(std::string("Could not copy the ") + fieldName + " to the clipboard.");
+            return;
+        }
+
+        setNotice(std::string("Copied the ") + fieldName + " to the clipboard.");
     }
 }
