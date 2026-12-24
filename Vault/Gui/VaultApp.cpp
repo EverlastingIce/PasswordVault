@@ -66,6 +66,44 @@ namespace Gui
     constexpr DWORD DWMWA_USE_IMMERSIVE_DARK_MODE_VALUE{20};
     constexpr DWORD DWMWA_USE_IMMERSIVE_DARK_MODE_OLD{19};
 
+    enum class DarkColor : COLORREF
+    {
+        WindowBackground = RGB(24, 27, 33),
+        EditBackground = RGB(18, 21, 26),
+        ButtonBackground = RGB(45, 52, 62),
+        ButtonPressed = RGB(34, 40, 49),
+        ButtonDisabled = RGB(35, 39, 46),
+        ButtonBorder = RGB(55, 64, 77),
+        Accent = RGB(64, 132, 220),
+        AccentPressed = RGB(48, 105, 180),
+        OnAccent = RGB(245, 248, 252),
+        Text = RGB(230, 235, 242),
+        MutedText = RGB(138, 150, 166),
+        ProgressTrack = RGB(37, 43, 52),
+        Weak = RGB(242, 115, 115),
+        Medium = RGB(235, 183, 85),
+        Strong = RGB(110, 200, 145)
+    };
+
+    enum class LightColor : COLORREF
+    {
+        WindowBackground = RGB(242, 244, 248),
+        EditBackground = RGB(255, 255, 255),
+        ButtonBackground = RGB(225, 230, 238),
+        ButtonPressed = RGB(204, 212, 224),
+        ButtonDisabled = RGB(232, 235, 240),
+        ButtonBorder = RGB(170, 180, 194),
+        Accent = RGB(40, 108, 200),
+        AccentPressed = RGB(32, 88, 166),
+        OnAccent = RGB(255, 255, 255),
+        Text = RGB(28, 34, 42),
+        MutedText = RGB(120, 130, 144),
+        ProgressTrack = RGB(215, 221, 230),
+        Weak = RGB(185, 50, 50),
+        Medium = RGB(160, 110, 0),
+        Strong = RGB(30, 130, 70)
+    };
+
     struct ThemeColors
     {
         COLORREF windowBackground;
@@ -85,48 +123,41 @@ namespace Gui
         COLORREF strong;
     };
 
-    ////////////////////////////////////////////////////////////////////////////////
-    static ThemeColors themeColors(bool dark)
-    {
-        if (!dark)
-        {
-            return ThemeColors{
-                RGB(242, 244, 248),
-                RGB(255, 255, 255),
-                RGB(225, 230, 238),
-                RGB(204, 212, 224),
-                RGB(232, 235, 240),
-                RGB(170, 180, 194),
-                RGB(40, 108, 200),
-                RGB(32, 88, 166),
-                RGB(255, 255, 255),
-                RGB(28, 34, 42),
-                RGB(120, 130, 144),
-                RGB(215, 221, 230),
-                RGB(185, 50, 50),
-                RGB(160, 110, 0),
-                RGB(30, 130, 70)
-            };
-        }
+    constexpr ThemeColors DARK_THEME{
+        .windowBackground = static_cast<COLORREF>(DarkColor::WindowBackground),
+        .editBackground = static_cast<COLORREF>(DarkColor::EditBackground),
+        .buttonBackground = static_cast<COLORREF>(DarkColor::ButtonBackground),
+        .buttonPressed = static_cast<COLORREF>(DarkColor::ButtonPressed),
+        .buttonDisabled = static_cast<COLORREF>(DarkColor::ButtonDisabled),
+        .buttonBorder = static_cast<COLORREF>(DarkColor::ButtonBorder),
+        .accent = static_cast<COLORREF>(DarkColor::Accent),
+        .accentPressed = static_cast<COLORREF>(DarkColor::AccentPressed),
+        .onAccent = static_cast<COLORREF>(DarkColor::OnAccent),
+        .text = static_cast<COLORREF>(DarkColor::Text),
+        .mutedText = static_cast<COLORREF>(DarkColor::MutedText),
+        .progressTrack = static_cast<COLORREF>(DarkColor::ProgressTrack),
+        .weak = static_cast<COLORREF>(DarkColor::Weak),
+        .medium = static_cast<COLORREF>(DarkColor::Medium),
+        .strong = static_cast<COLORREF>(DarkColor::Strong)
+    };
 
-        return ThemeColors{
-            RGB(24, 27, 33),
-            RGB(18, 21, 26),
-            RGB(45, 52, 62),
-            RGB(34, 40, 49),
-            RGB(35, 39, 46),
-            RGB(55, 64, 77),
-            RGB(64, 132, 220),
-            RGB(48, 105, 180),
-            RGB(245, 248, 252),
-            RGB(230, 235, 242),
-            RGB(138, 150, 166),
-            RGB(37, 43, 52),
-            RGB(242, 115, 115),
-            RGB(235, 183, 85),
-            RGB(110, 200, 145)
-        };
-    }
+    constexpr ThemeColors LIGHT_THEME{
+        .windowBackground = static_cast<COLORREF>(LightColor::WindowBackground),
+        .editBackground = static_cast<COLORREF>(LightColor::EditBackground),
+        .buttonBackground = static_cast<COLORREF>(LightColor::ButtonBackground),
+        .buttonPressed = static_cast<COLORREF>(LightColor::ButtonPressed),
+        .buttonDisabled = static_cast<COLORREF>(LightColor::ButtonDisabled),
+        .buttonBorder = static_cast<COLORREF>(LightColor::ButtonBorder),
+        .accent = static_cast<COLORREF>(LightColor::Accent),
+        .accentPressed = static_cast<COLORREF>(LightColor::AccentPressed),
+        .onAccent = static_cast<COLORREF>(LightColor::OnAccent),
+        .text = static_cast<COLORREF>(LightColor::Text),
+        .mutedText = static_cast<COLORREF>(LightColor::MutedText),
+        .progressTrack = static_cast<COLORREF>(LightColor::ProgressTrack),
+        .weak = static_cast<COLORREF>(LightColor::Weak),
+        .medium = static_cast<COLORREF>(LightColor::Medium),
+        .strong = static_cast<COLORREF>(LightColor::Strong)
+    };
 
     ////////////////////////////////////////////////////////////////////////////////
     static std::string_view themeToggleLabel(bool dark)
@@ -322,7 +353,7 @@ namespace Gui
     ////////////////////////////////////////////////////////////////////////////////
     static COLORREF strengthColor(Core::StrengthLevel level, bool dark)
     {
-        const ThemeColors colors = themeColors(dark);
+        const ThemeColors& colors = dark ? DARK_THEME : LIGHT_THEME;
         switch (level)
         {
         case Core::StrengthLevel::Weak:
@@ -531,7 +562,7 @@ namespace Gui
             return handleStaticColor(reinterpret_cast<HDC>(wParam), reinterpret_cast<HWND>(lParam));
         case WM_CTLCOLOREDIT:
         {
-            const ThemeColors colors = themeColors(m_darkMode);
+            const ThemeColors& colors = m_darkMode ? DARK_THEME : LIGHT_THEME;
             HDC deviceContext = reinterpret_cast<HDC>(wParam);
             SetTextColor(deviceContext, colors.text);
             SetBkColor(deviceContext, colors.editBackground);
@@ -572,7 +603,7 @@ namespace Gui
     ////////////////////////////////////////////////////////////////////////////////
     LRESULT VaultApp::handleStaticColor(HDC deviceContext, HWND control) const
     {
-        const ThemeColors colors = themeColors(m_darkMode);
+        const ThemeColors& colors = m_darkMode ? DARK_THEME : LIGHT_THEME;
         SetBkMode(deviceContext, TRANSPARENT);
 
         const int controlId = GetDlgCtrlID(control);
@@ -608,7 +639,7 @@ namespace Gui
             return 0;
         }
 
-        const ThemeColors colors = themeColors(m_darkMode);
+        const ThemeColors& colors = m_darkMode ? DARK_THEME : LIGHT_THEME;
         const bool primary = std::find(m_primaryButtons.begin(), m_primaryButtons.end(),
             item.hwndItem) != m_primaryButtons.end();
         const bool disabled = (item.itemState & ODS_DISABLED) != 0;
@@ -878,7 +909,7 @@ namespace Gui
     ////////////////////////////////////////////////////////////////////////////////
     void VaultApp::updateThemeBrushes()
     {
-        const ThemeColors colors = themeColors(m_darkMode);
+        const ThemeColors& colors = m_darkMode ? DARK_THEME : LIGHT_THEME;
         HBRUSH windowBrush = CreateSolidBrush(colors.windowBackground);
         HBRUSH editBrush = CreateSolidBrush(colors.editBackground);
 
@@ -921,7 +952,7 @@ namespace Gui
         {
             setControlText(toggleButton, themeToggleLabel(m_darkMode));
         }
-        styleProgressBar(m_busyProgressCtrl, themeColors(m_darkMode));
+        styleProgressBar(m_busyProgressCtrl, m_darkMode ? DARK_THEME : LIGHT_THEME);
         RedrawWindow(m_hwnd, nullptr, nullptr,
             RDW_ERASE | RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
     }
@@ -1101,7 +1132,7 @@ namespace Gui
         {
             SendMessageW(m_busyProgressCtrl, PBM_SETRANGE32, 0, 100);
             SendMessageW(m_busyProgressCtrl, PBM_SETPOS, 0, 0);
-            styleProgressBar(m_busyProgressCtrl, themeColors(m_darkMode));
+            styleProgressBar(m_busyProgressCtrl, m_darkMode ? DARK_THEME : LIGHT_THEME);
         }
     }
 
