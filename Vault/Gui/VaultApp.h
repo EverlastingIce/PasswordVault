@@ -76,6 +76,7 @@ namespace Gui
         void handleCommand(int commandId);
         void handleBack();
         void handleItem(std::size_t index);
+        void requestQuit();
         void handleWorkerDone();
         void handleWorkerProgress(int percent);
         void startWorker(WorkerResult::Kind kind, std::string_view busyLabel,
@@ -135,6 +136,7 @@ namespace Gui
         std::thread m_worker;
         WorkerResult m_workerResult;
         bool m_busy{false};
+        bool m_quitWhenDone{false};
         std::string m_busyPrefix;
         Core::StrengthLevel m_lengthLevel{Core::StrengthLevel::Weak};
         Core::StrengthLevel m_contentLevel{Core::StrengthLevel::Weak};
