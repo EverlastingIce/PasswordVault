@@ -42,24 +42,26 @@ namespace Gui
     constexpr UINT WM_APP_WORK_PROGRESS{WM_APP + 1};
     constexpr UINT WM_APP_WORK_DONE{WM_APP + 2};
 
-    constexpr int ID_BACK{1};
-    constexpr int ID_QUIT{2};
-    constexpr int ID_NEW_VAULT{3};
-    constexpr int ID_OPEN_FOLDER{4};
-    constexpr int ID_CREATE_SAFE{5};
-    constexpr int ID_OPEN_SAFE{6};
-    constexpr int ID_VIEW_APPS{7};
-    constexpr int ID_ADD_APP{8};
-    constexpr int ID_CONFIRM{9};
-    constexpr int ID_COPY_USERNAME{10};
-    constexpr int ID_COPY_PASSWORD{11};
-    constexpr int ID_THEME{12};
-    constexpr int ID_ITEM_BASE{1000};
-
-    constexpr int ID_NAME_EDIT{200};
-    constexpr int ID_USERNAME_EDIT{201};
-    constexpr int ID_PASSWORD_EDIT{202};
-    constexpr int ID_CONFIRM_EDIT{203};
+    enum ControlId : int
+    {
+        ID_BACK = 1,
+        ID_QUIT = 2,
+        ID_NEW_VAULT = 3,
+        ID_OPEN_FOLDER = 4,
+        ID_CREATE_SAFE = 5,
+        ID_OPEN_SAFE = 6,
+        ID_VIEW_APPS = 7,
+        ID_ADD_APP = 8,
+        ID_CONFIRM = 9,
+        ID_COPY_USERNAME = 10,
+        ID_COPY_PASSWORD = 11,
+        ID_THEME = 12,
+        ID_NAME_EDIT = 200,
+        ID_USERNAME_EDIT = 201,
+        ID_PASSWORD_EDIT = 202,
+        ID_CONFIRM_EDIT = 203,
+        ID_ITEM_BASE = 1000
+    };
 
     constexpr DWORD DWMWA_USE_IMMERSIVE_DARK_MODE_VALUE{20};
     constexpr DWORD DWMWA_USE_IMMERSIVE_DARK_MODE_OLD{19};
