@@ -2,8 +2,10 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -47,12 +49,40 @@ namespace Gui
             AddApp
         };
 
+        struct WorkerResult
+        {
+            enum class Kind
+            {
+                CreateSafe,
+                OpenSafe,
+                AddApp
+            };
+
+            Kind kind{Kind::CreateSafe};
+            bool succeeded{false};
+            bool authenticationFailed{false};
+            std::string errorMessage{};
+            std::string vaultName{};
+            std::string safeName{};
+            std::string appName{};
+            std::string safePassword{};
+            std::filesystem::path safePath{};
+            Safe::SafeContents contents{};
+        };
+
         static LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
         LRESULT handleMessage(UINT message, WPARAM wParam, LPARAM lParam);
         LRESULT handleStaticColor(HDC deviceContext, HWND control) const;
         void handleCommand(int commandId);
         void handleBack();
         void handleItem(std::size_t index);
+        void handleWorkerDone();
+        void handleWorkerProgress(int percent);
+        void startWorker(WorkerResult::Kind kind, std::string_view busyLabel,
+            std::function<void(WorkerResult&, const Safe::ProgressCallback&)> task);
+        void addBusyControls(std::string_view label);
+        void removeBusyControls();
+        void setInteractiveControlsEnabled(bool enabled);
         void updateStrengthDisplay();
 
         void clearControls();
@@ -97,7 +127,13 @@ namespace Gui
         HWND m_noticeCtrl{nullptr};
         HWND m_lengthStrengthCtrl{nullptr};
         HWND m_contentStrengthCtrl{nullptr};
+        HWND m_busyLabelCtrl{nullptr};
+        HWND m_busyProgressCtrl{nullptr};
         HWND m_initialFocus{nullptr};
+        std::thread m_worker;
+        WorkerResult m_workerResult;
+        bool m_busy{false};
+        std::string m_busyPrefix;
         Core::StrengthLevel m_lengthLevel{Core::StrengthLevel::Weak};
         Core::StrengthLevel m_contentLevel{Core::StrengthLevel::Weak};
         Screen m_screen{Screen::MainMenu};

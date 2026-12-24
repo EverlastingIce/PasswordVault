@@ -5,6 +5,8 @@
 #include <string_view>
 #include <vector>
 
+#include "Progress.h"
+
 namespace Safe
 {
     class Safe
@@ -24,7 +26,8 @@ namespace Safe
 
         // Leaves an existing file untouched. Throws std::invalid_argument for an
         // invalid *.vt file name and std::runtime_error when the filesystem fails.
-        void createNewSafeFile(const std::string& newFileName, const std::string& password);
+        void createNewSafeFile(const std::string& newFileName, const std::string& password,
+            const ProgressCallback& progress = {});
 
         [[nodiscard]] const std::filesystem::path& vaultDir() const noexcept { return m_vaultDir; }
         [[nodiscard]] const std::filesystem::path& vaultFile() const noexcept { return m_safeFile; }

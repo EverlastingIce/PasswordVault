@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "Cli.h"
+#include "ProgressBar.h"
 #include "Safe.h"
 #include "SafeFile.h"
 
@@ -364,6 +365,9 @@ TEST_F(CliTest, CreatesNewSafeInOpenedVault)
 
     EXPECT_EQ(result.exitCode, 0);
     ASSERT_TRUE(fs::is_regular_file(m_appDir / "Work" / "Personal.vt"));
+    EXPECT_NE(result.output.find("Encrypting safe ["), std::string::npos);
+    EXPECT_NE(result.output.find("\r\x1b[2K"), std::string::npos);
+    EXPECT_EQ(result.output.find("100%"), std::string::npos);
     EXPECT_NE(result.output.find("Created safe [Personal.vt] in vault [Work]"), std::string::npos);
     EXPECT_NE(result.output.find("Goodbye."), std::string::npos);
 
@@ -467,6 +471,9 @@ TEST_F(CliTest, OpensExistingSafeAndShowsVaultAndSafeNames)
     const CliResult result = runCli("2\n1\n2\n1\npersonal-pass\n0\n0\n0\n");
 
     EXPECT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("Decrypting safe ["), std::string::npos);
+    EXPECT_NE(result.output.find("\r\x1b[2K"), std::string::npos);
+    EXPECT_EQ(result.output.find("100%"), std::string::npos);
 
     const std::string safeListTitle =
         clear + "========================================\nFolder: Work > Open a safe\n========================================\n";
@@ -685,6 +692,10 @@ TEST_F(CliTest, OpenedSafeOffersAppListAndAddApp)
         "0\n0\n0\n");
 
     EXPECT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("Decrypting safe ["), std::string::npos);
+    EXPECT_NE(result.output.find("Encrypting safe ["), std::string::npos);
+    EXPECT_NE(result.output.find("\r\x1b[2K"), std::string::npos);
+    EXPECT_EQ(result.output.find("100%"), std::string::npos);
     EXPECT_NE(result.output.find("1. Check the safe app list"), std::string::npos);
     EXPECT_NE(result.output.find("2. Add a new app"), std::string::npos);
     EXPECT_NE(result.output.find("Enter a password for app [GitHub]: "), std::string::npos);
@@ -819,4 +830,44 @@ TEST_F(CliTest, MismatchedAppPasswordsDecliningRetryDoesNotAddApp)
 
     const Safe::SafeContents contents = Safe::SafeFile::load(m_appDir / "Work" / "safe.vt", "vault-pass");
     EXPECT_TRUE(contents.apps.empty());
+}
+
+TEST_F(CliTest, ProgressBarShowsFilledBarAndErasesAtCompletion)
+{
+    std::ostringstream out;
+    {
+        Cli::ProgressBar progress(out, "Encrypting safe");
+        progress.update(0);
+        progress.update(50);
+        progress.update(100);
+    }
+
+    const std::string output = out.str();
+    EXPECT_NE(output.find("Encrypting safe ["), std::string::npos);
+    EXPECT_NE(output.find("]   0%"), std::string::npos);
+    EXPECT_NE(output.find("############------------]  50%"), std::string::npos);
+    EXPECT_EQ(output.find("100%"), std::string::npos);
+
+    const std::string erase{"\r\x1b[2K"};
+    const std::size_t lastErase = output.rfind(erase);
+    ASSERT_NE(lastErase, std::string::npos);
+    EXPECT_EQ(lastErase + erase.size(), output.size());
+    EXPECT_EQ(countOccurrences(output, erase), 1u);
+}
+
+TEST_F(CliTest, ProgressBarErasesItselfWhenDestroyedBeforeCompletion)
+{
+    std::ostringstream out;
+    {
+        Cli::ProgressBar progress(out, "Decrypting safe");
+        progress.update(25);
+    }
+
+    const std::string output = out.str();
+    EXPECT_NE(output.find("Decrypting safe ["), std::string::npos);
+    EXPECT_NE(output.find("]  25%"), std::string::npos);
+
+    const std::string erase{"\r\x1b[2K"};
+    ASSERT_GE(output.size(), erase.size());
+    EXPECT_EQ(output.compare(output.size() - erase.size(), erase.size(), erase), 0);
 }

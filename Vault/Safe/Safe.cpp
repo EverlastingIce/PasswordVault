@@ -82,7 +82,8 @@ namespace Safe
     }
 
     ////////////////////////////////////////////////////////////////////////////////
-    void Safe::createNewSafeFile(const std::string& newFileName, const std::string& password)
+    void Safe::createNewSafeFile(const std::string& newFileName, const std::string& password,
+        const ProgressCallback& progress)
     {
         if (!isValidVaultFileName(newFileName))
         {
@@ -107,7 +108,7 @@ namespace Safe
             return;
         }
 
-        SafeFile::save(filePath, SafeFile::create(), password);
+        SafeFile::save(filePath, SafeFile::create(), password, progress);
         m_safeFile = filePath;
     }
 

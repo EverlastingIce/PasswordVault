@@ -1,5 +1,7 @@
 #include "VaultApp.h"
 
+#include <algorithm>
+#include <commctrl.h>
 #include <exception>
 #include <string_view>
 #include <utility>
@@ -23,6 +25,12 @@ namespace Gui
     constexpr int ITEM_HEIGHT{30};
     constexpr int ITEM_SPACING{36};
     constexpr int FIELD_HEIGHT{26};
+    constexpr int BUSY_LABEL_Y{434};
+    constexpr int BUSY_PROGRESS_Y{456};
+    constexpr int BUSY_PROGRESS_HEIGHT{16};
+
+    constexpr UINT WM_APP_WORK_PROGRESS{WM_APP + 1};
+    constexpr UINT WM_APP_WORK_DONE{WM_APP + 2};
 
     constexpr int ID_BACK{1};
     constexpr int ID_QUIT{2};
@@ -199,6 +207,10 @@ namespace Gui
     ////////////////////////////////////////////////////////////////////////////////
     VaultApp::~VaultApp()
     {
+        if (m_worker.joinable())
+        {
+            m_worker.join();
+        }
         if (m_titleFont != nullptr)
         {
             DeleteObject(m_titleFont);
@@ -208,6 +220,11 @@ namespace Gui
     ////////////////////////////////////////////////////////////////////////////////
     bool VaultApp::create(int showCommand)
     {
+        INITCOMMONCONTROLSEX commonControls{};
+        commonControls.dwSize = sizeof(commonControls);
+        commonControls.dwICC = ICC_PROGRESS_CLASS;
+        InitCommonControlsEx(&commonControls);
+
         WNDCLASSEXW windowClass{};
         windowClass.cbSize = sizeof(windowClass);
         windowClass.lpfnWndProc = windowProc;
@@ -294,12 +311,26 @@ namespace Gui
             }
             return 0;
         }
+        case WM_APP_WORK_PROGRESS:
+            handleWorkerProgress(static_cast<int>(wParam));
+            return 0;
+        case WM_APP_WORK_DONE:
+            handleWorkerDone();
+            return 0;
         case WM_CTLCOLORSTATIC:
             return handleStaticColor(reinterpret_cast<HDC>(wParam), reinterpret_cast<HWND>(lParam));
         case WM_CLOSE:
+            if (m_busy)
+            {
+                return 0;
+            }
             DestroyWindow(m_hwnd);
             return 0;
         case WM_DESTROY:
+            if (m_worker.joinable())
+            {
+                m_worker.join();
+            }
             PostQuitMessage(0);
             return 0;
         default:
@@ -329,6 +360,10 @@ namespace Gui
     ////////////////////////////////////////////////////////////////////////////////
     void VaultApp::handleCommand(int commandId)
     {
+        if (m_busy)
+        {
+            return;
+        }
         if (commandId >= ID_ITEM_BASE)
         {
             handleItem(static_cast<std::size_t>(commandId - ID_ITEM_BASE));
@@ -482,6 +517,202 @@ namespace Gui
     }
 
     ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::startWorker(WorkerResult::Kind kind, std::string_view busyLabel,
+        std::function<void(WorkerResult&, const Safe::ProgressCallback&)> task)
+    {
+        if (m_busy)
+        {
+            return;
+        }
+
+        m_busy = true;
+        m_notice.clear();
+        setNotice({});
+        addBusyControls(busyLabel);
+        setInteractiveControlsEnabled(false);
+
+        if (m_worker.joinable())
+        {
+            m_worker.join();
+        }
+
+        const HWND hwnd = m_hwnd;
+        try
+        {
+            m_worker = std::thread([this, hwnd, kind, task = std::move(task)]()
+            {
+                WorkerResult result;
+                result.kind = kind;
+                const Safe::ProgressCallback progress = [hwnd](int percent)
+                {
+                    if (hwnd != nullptr)
+                    {
+                        PostMessageW(hwnd, WM_APP_WORK_PROGRESS, static_cast<WPARAM>(percent), 0);
+                    }
+                };
+
+                try
+                {
+                    task(result, progress);
+                    result.succeeded = true;
+                }
+                catch (const Safe::AuthenticationError&)
+                {
+                    result.authenticationFailed = true;
+                    result.errorMessage = "Incorrect password or corrupted safe file.";
+                }
+                catch (const std::exception& error)
+                {
+                    result.errorMessage = error.what();
+                }
+                catch (...)
+                {
+                    result.errorMessage = "Unexpected error.";
+                }
+
+                m_workerResult = std::move(result);
+                if (hwnd != nullptr)
+                {
+                    PostMessageW(hwnd, WM_APP_WORK_DONE, 0, 0);
+                }
+            });
+        }
+        catch (...)
+        {
+            m_busy = false;
+            removeBusyControls();
+            setInteractiveControlsEnabled(true);
+            throw;
+        }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::handleWorkerProgress(int percent)
+    {
+        if (!m_busy)
+        {
+            return;
+        }
+
+        const int clamped = std::clamp(percent, 0, 100);
+        if (m_busyProgressCtrl != nullptr)
+        {
+            SendMessageW(m_busyProgressCtrl, PBM_SETPOS, static_cast<WPARAM>(clamped), 0);
+        }
+        if (m_busyLabelCtrl != nullptr)
+        {
+            setControlText(m_busyLabelCtrl, m_busyPrefix + " " + std::to_string(clamped) + "%");
+        }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::handleWorkerDone()
+    {
+        if (m_worker.joinable())
+        {
+            m_worker.join();
+        }
+        m_busy = false;
+        removeBusyControls();
+        setInteractiveControlsEnabled(true);
+
+        WorkerResult result = std::move(m_workerResult);
+        m_workerResult = WorkerResult{};
+
+        switch (result.kind)
+        {
+        case WorkerResult::Kind::CreateSafe:
+            if (result.succeeded)
+            {
+                m_notice = "Created safe [" + result.safeName + "] in vault [" +
+                    result.vaultName + "]";
+                showScreen(Screen::OpenedFolder);
+            }
+            else
+            {
+                setNotice("Could not create safe: " + result.errorMessage);
+            }
+            break;
+        case WorkerResult::Kind::OpenSafe:
+            if (result.succeeded)
+            {
+                m_currentSafePath = result.safePath;
+                m_safePassword = std::move(result.safePassword);
+                m_contents = std::move(result.contents);
+                showScreen(Screen::OpenedSafe);
+            }
+            else if (result.authenticationFailed)
+            {
+                m_notice = "Incorrect password for safe [" + result.safeName + "]";
+                showScreen(Screen::SafeList);
+            }
+            else
+            {
+                m_notice = "Could not open safe [" + result.safeName + "]: " + result.errorMessage;
+                showScreen(Screen::SafeList);
+            }
+            break;
+        case WorkerResult::Kind::AddApp:
+            if (result.succeeded)
+            {
+                m_contents = std::move(result.contents);
+                m_notice = "Added app [" + result.appName + "] to safe [" + result.safeName + "]";
+                showScreen(Screen::OpenedSafe);
+            }
+            else
+            {
+                setNotice("Could not add app: " + result.errorMessage);
+            }
+            break;
+        }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::addBusyControls(std::string_view label)
+    {
+        m_busyPrefix = std::string(label);
+        m_busyLabelCtrl = addLabel(m_busyPrefix + " 0%", MARGIN, BUSY_LABEL_Y,
+            CLIENT_WIDTH - 2 * MARGIN, 18);
+        m_busyProgressCtrl = addControl(0, PROGRESS_CLASSW, {}, PBS_SMOOTH, MARGIN,
+            BUSY_PROGRESS_Y, CLIENT_WIDTH - 2 * MARGIN, BUSY_PROGRESS_HEIGHT);
+        if (m_busyProgressCtrl != nullptr)
+        {
+            SendMessageW(m_busyProgressCtrl, PBM_SETRANGE32, 0, 100);
+            SendMessageW(m_busyProgressCtrl, PBM_SETPOS, 0, 0);
+        }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::removeBusyControls()
+    {
+        const HWND controls[] = {m_busyLabelCtrl, m_busyProgressCtrl};
+        for (const HWND control : controls)
+        {
+            if (control == nullptr)
+            {
+                continue;
+            }
+            DestroyWindow(control);
+            m_controls.erase(std::remove(m_controls.begin(), m_controls.end(), control),
+                m_controls.end());
+        }
+        m_busyLabelCtrl = nullptr;
+        m_busyProgressCtrl = nullptr;
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::setInteractiveControlsEnabled(bool enabled)
+    {
+        for (const HWND control : m_controls)
+        {
+            if (control != nullptr && GetDlgCtrlID(control) != 0)
+            {
+                EnableWindow(control, enabled ? TRUE : FALSE);
+            }
+        }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
     void VaultApp::updateStrengthDisplay()
     {
         if (m_lengthStrengthCtrl == nullptr || m_contentStrengthCtrl == nullptr)
@@ -513,6 +744,8 @@ namespace Gui
         m_noticeCtrl = nullptr;
         m_lengthStrengthCtrl = nullptr;
         m_contentStrengthCtrl = nullptr;
+        m_busyLabelCtrl = nullptr;
+        m_busyProgressCtrl = nullptr;
         m_initialFocus = nullptr;
     }
 
@@ -1016,10 +1249,15 @@ namespace Gui
                 return;
             }
 
-            Safe::Safe safe(m_appDir, vaultName);
-            safe.createNewSafeFile(name, password);
-            m_notice = "Created safe [" + name + "] in vault [" + vaultName + "]";
-            showScreen(Screen::OpenedFolder);
+            startWorker(WorkerResult::Kind::CreateSafe, "Encrypting safe",
+                [appDir = m_appDir, vaultName, name, password](WorkerResult& result,
+                    const Safe::ProgressCallback& progress)
+                {
+                    result.vaultName = vaultName;
+                    result.safeName = name;
+                    Safe::Safe safe(appDir, vaultName);
+                    safe.createNewSafeFile(name, password, progress);
+                });
         }
         catch (const std::exception& error)
         {
@@ -1035,16 +1273,15 @@ namespace Gui
 
         try
         {
-            Safe::SafeContents contents = Safe::SafeFile::load(m_selectedSafePath, password);
-            m_currentSafePath = m_selectedSafePath;
-            m_safePassword = password;
-            m_contents = std::move(contents);
-            showScreen(Screen::OpenedSafe);
-        }
-        catch (const Safe::AuthenticationError&)
-        {
-            m_notice = "Incorrect password for safe [" + safeName + "]";
-            showScreen(Screen::SafeList);
+            startWorker(WorkerResult::Kind::OpenSafe, "Decrypting safe",
+                [safePath = m_selectedSafePath, safeName, password](WorkerResult& result,
+                    const Safe::ProgressCallback& progress)
+                {
+                    result.safePath = safePath;
+                    result.safeName = safeName;
+                    result.safePassword = password;
+                    result.contents = Safe::SafeFile::load(safePath, password, progress);
+                });
         }
         catch (const std::exception& error)
         {
@@ -1127,10 +1364,16 @@ namespace Gui
         {
             Safe::SafeContents updated = m_contents;
             updated.apps[appName] = Safe::AppEntry{username, password};
-            Safe::SafeFile::save(m_currentSafePath, updated, m_safePassword);
-            m_contents = std::move(updated);
-            m_notice = "Added app [" + appName + "] to safe [" + safeName + "]";
-            showScreen(Screen::OpenedSafe);
+            startWorker(WorkerResult::Kind::AddApp, "Encrypting safe",
+                [safePath = m_currentSafePath, safeName, appName, safePassword = m_safePassword,
+                    updated = std::move(updated)](WorkerResult& result,
+                    const Safe::ProgressCallback& progress)
+                {
+                    result.safeName = safeName;
+                    result.appName = appName;
+                    Safe::SafeFile::save(safePath, updated, safePassword, progress);
+                    result.contents = updated;
+                });
         }
         catch (const std::exception& error)
         {

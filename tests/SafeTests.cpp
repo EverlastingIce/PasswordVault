@@ -1,5 +1,8 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <array>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -8,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "Argon2.h"
 #include "Safe.h"
 #include "SafeFile.h"
 
@@ -372,14 +376,63 @@ TEST_F(SafeTest, EncryptsSafeFileAsVersionedEnvelopeWithoutPlaintext)
     EXPECT_LT(kdfPosition, cipherPosition);
 }
 
+TEST_F(SafeTest, Argon2MatchesRfc9106Argon2idVector)
+{
+    std::array<std::uint8_t, 32> password{};
+    password.fill(0x01);
+    std::array<std::uint8_t, 16> salt{};
+    salt.fill(0x02);
+    std::array<std::uint8_t, 8> key{};
+    key.fill(0x03);
+    std::array<std::uint8_t, 12> additionalData{};
+    additionalData.fill(0x04);
+
+    std::array<std::uint8_t, 32> hash{};
+    std::vector<int> progress;
+    Safe::deriveArgon2Key(hash.data(), hash.size(), password.data(), password.size(),
+        salt.data(), salt.size(), key.data(), key.size(), additionalData.data(),
+        additionalData.size(), 32, 3, 4,
+        [&progress](int percent) { progress.push_back(percent); });
+
+    const std::array<std::uint8_t, 32> expected{
+        0x0d, 0x64, 0x0d, 0xf5, 0x8d, 0x78, 0x76, 0x6c,
+        0x08, 0xc0, 0x37, 0xa3, 0x4a, 0x8b, 0x53, 0xc9,
+        0xd0, 0x1e, 0xf0, 0x45, 0x2d, 0x75, 0xb6, 0x5e,
+        0xb5, 0x25, 0x20, 0xe9, 0x6b, 0x01, 0xe6, 0x59
+    };
+    EXPECT_EQ(hash, expected);
+
+    ASSERT_EQ(progress.size(), 49u);
+    EXPECT_EQ(progress.front(), 0);
+    EXPECT_EQ(progress.back(), 99);
+    EXPECT_TRUE(std::is_sorted(progress.begin(), progress.end()));
+}
+
 TEST_F(SafeTest, EncryptDecryptRoundTrip)
 {
     Safe::SafeContents contents = Safe::SafeFile::create();
     contents.apps["GitHub"] = {"alice", "hunter2"};
     contents.apps["Steam"] = {"bob", "s3cret"};
 
-    const std::string jsonText = Safe::SafeFile::encryptToJson(contents, "master-pass");
-    const Safe::SafeContents loaded = Safe::SafeFile::decryptFromJson(jsonText, "master-pass");
+    std::vector<int> encryptProgress;
+    const std::string jsonText = Safe::SafeFile::encryptToJson(contents, "master-pass",
+        [&encryptProgress](int percent) { encryptProgress.push_back(percent); });
+    ASSERT_FALSE(encryptProgress.empty());
+    EXPECT_EQ(encryptProgress.front(), 0);
+    EXPECT_EQ(encryptProgress.back(), 100);
+    EXPECT_TRUE(std::is_sorted(encryptProgress.begin(), encryptProgress.end()));
+    EXPECT_GT(encryptProgress.size(), 2u);
+    EXPECT_EQ(std::count(encryptProgress.begin(), encryptProgress.end(), 100), 1);
+
+    std::vector<int> decryptProgress;
+    const Safe::SafeContents loaded = Safe::SafeFile::decryptFromJson(jsonText, "master-pass",
+        [&decryptProgress](int percent) { decryptProgress.push_back(percent); });
+    ASSERT_FALSE(decryptProgress.empty());
+    EXPECT_EQ(decryptProgress.front(), 0);
+    EXPECT_EQ(decryptProgress.back(), 100);
+    EXPECT_TRUE(std::is_sorted(decryptProgress.begin(), decryptProgress.end()));
+    EXPECT_GT(decryptProgress.size(), 2u);
+    EXPECT_EQ(std::count(decryptProgress.begin(), decryptProgress.end(), 100), 1);
 
     EXPECT_EQ(loaded, contents);
 }
@@ -408,7 +461,11 @@ TEST_F(SafeTest, RejectsWrongPassword)
 
     const std::string jsonText = Safe::SafeFile::encryptToJson(contents, "master-pass");
 
-    EXPECT_THROW((void)Safe::SafeFile::decryptFromJson(jsonText, "wrong-pass"), Safe::AuthenticationError);
+    std::vector<int> wrongProgress;
+    EXPECT_THROW((void)Safe::SafeFile::decryptFromJson(jsonText, "wrong-pass",
+        [&wrongProgress](int percent) { wrongProgress.push_back(percent); }), Safe::AuthenticationError);
+    EXPECT_FALSE(wrongProgress.empty());
+    EXPECT_EQ(std::find(wrongProgress.begin(), wrongProgress.end(), 100), wrongProgress.end());
     EXPECT_THROW((void)Safe::SafeFile::decryptFromJson(jsonText, ""), Safe::AuthenticationError);
     EXPECT_THROW((void)Safe::SafeFile::encryptToJson(contents, ""), std::invalid_argument);
 }
@@ -463,14 +520,38 @@ TEST_F(SafeTest, SafeFileSaveAndLoadRoundTrip)
     Safe::SafeContents contents = Safe::SafeFile::create();
     contents.apps["GitHub"] = {"alice", "hunter2"};
 
-    Safe::SafeFile::save(filePath, contents, "master-pass");
+    std::vector<int> saveProgress;
+    bool fileExistsAtCompletion = false;
+    Safe::SafeFile::save(filePath, contents, "master-pass",
+        [&](int percent)
+        {
+            saveProgress.push_back(percent);
+            if (percent == 100)
+            {
+                fileExistsAtCompletion = fs::exists(filePath);
+            }
+        });
+
+    ASSERT_FALSE(saveProgress.empty());
+    EXPECT_EQ(saveProgress.front(), 0);
+    EXPECT_EQ(saveProgress.back(), 100);
+    EXPECT_TRUE(std::is_sorted(saveProgress.begin(), saveProgress.end()));
+    EXPECT_EQ(std::count(saveProgress.begin(), saveProgress.end(), 100), 1);
+    EXPECT_TRUE(fileExistsAtCompletion);
 
     EXPECT_TRUE(fs::is_regular_file(filePath));
     const std::string fileText = readFile(filePath);
     EXPECT_EQ(fileText.find("master-pass"), std::string::npos);
     EXPECT_EQ(fileText.find("hunter2"), std::string::npos);
 
-    const Safe::SafeContents loaded = Safe::SafeFile::load(filePath, "master-pass");
+    std::vector<int> loadProgress;
+    const Safe::SafeContents loaded = Safe::SafeFile::load(filePath, "master-pass",
+        [&loadProgress](int percent) { loadProgress.push_back(percent); });
+    ASSERT_FALSE(loadProgress.empty());
+    EXPECT_EQ(loadProgress.front(), 0);
+    EXPECT_EQ(loadProgress.back(), 100);
+    EXPECT_TRUE(std::is_sorted(loadProgress.begin(), loadProgress.end()));
+    EXPECT_EQ(std::count(loadProgress.begin(), loadProgress.end(), 100), 1);
     EXPECT_EQ(loaded, contents);
     EXPECT_THROW((void)Safe::SafeFile::load(filePath, "wrong-pass"), Safe::AuthenticationError);
 }

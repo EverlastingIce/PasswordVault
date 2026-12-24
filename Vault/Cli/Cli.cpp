@@ -29,6 +29,7 @@
 
 #include "PasswordStrength.h"
 #include "PasswordStrengthDisplay.h"
+#include "ProgressBar.h"
 #include "Safe.h"
 #include "SafeFile.h"
 #include "StringUtils.h"
@@ -354,8 +355,10 @@ namespace Cli
 
                 if (password == confirmation)
                 {
+                    ProgressBar progress(m_out, "Encrypting safe");
                     Safe::Safe safe(m_appDir, vaultName);
-                    safe.createNewSafeFile(name, password);
+                    safe.createNewSafeFile(name, password,
+                        [&progress](int percent) { progress.update(percent); });
                     m_notice = "Created safe [" + name + "] in vault [" + vaultName + "]";
                     return;
                 }
@@ -468,7 +471,9 @@ namespace Cli
             Safe::SafeContents contents;
             try
             {
-                contents = Safe::SafeFile::load(safePath, password);
+                ProgressBar progress(m_out, "Decrypting safe");
+                contents = Safe::SafeFile::load(safePath, password,
+                    [&progress](int percent) { progress.update(percent); });
             }
             catch (const Safe::AuthenticationError&)
             {
@@ -702,7 +707,11 @@ namespace Cli
                 {
                     Safe::SafeContents updated = contents;
                     updated.apps[appName] = Safe::AppEntry{username, appPassword};
-                    Safe::SafeFile::save(safePath, updated, safePassword);
+                    {
+                        ProgressBar progress(m_out, "Encrypting safe");
+                        Safe::SafeFile::save(safePath, updated, safePassword,
+                            [&progress](int percent) { progress.update(percent); });
+                    }
                     contents = std::move(updated);
                     m_notice = "Added app [" + appName + "] to safe [" + safeName + "]";
                 }

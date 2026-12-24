@@ -14,6 +14,8 @@
 #include <utility>
 #include <vector>
 
+#include "Argon2.h"
+
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -330,40 +332,39 @@ namespace Safe
 
     ////////////////////////////////////////////////////////////////////////////////
     static void deriveKey(const std::string& password, const std::uint8_t* salt, std::size_t saltSize,
-        const KdfParameters& kdf, std::uint8_t* key)
+        const KdfParameters& kdf, std::uint8_t* key, const ProgressCallback& progress)
     {
         if (password.size() > std::numeric_limits<std::uint32_t>::max())
         {
             fail("Password is too long");
         }
 
-        constexpr std::size_t UINT64S_PER_ARGON2_BLOCK{1024 / sizeof(std::uint64_t)};
-        const std::size_t workAreaSize = static_cast<std::size_t>(kdf.memoryKiB) * UINT64S_PER_ARGON2_BLOCK;
-
-        std::vector<std::uint64_t> workArea;
         try
         {
-            workArea.resize(workAreaSize);
+            deriveArgon2Key(key, KEY_BYTES, reinterpret_cast<const std::uint8_t*>(password.data()),
+                password.size(), salt, saltSize, nullptr, 0, nullptr, 0, kdf.memoryKiB, kdf.iterations,
+                kdf.parallelism, progress);
         }
         catch (const std::bad_alloc&)
         {
             fail("Not enough memory for password hashing");
         }
+    }
 
-        crypto_argon2_config config{};
-        config.algorithm = CRYPTO_ARGON2_ID;
-        config.nb_blocks = kdf.memoryKiB;
-        config.nb_passes = kdf.iterations;
-        config.nb_lanes = kdf.parallelism;
-
-        crypto_argon2_inputs inputs{};
-        inputs.pass = reinterpret_cast<const std::uint8_t*>(password.data());
-        inputs.salt = salt;
-        inputs.pass_size = static_cast<std::uint32_t>(password.size());
-        inputs.salt_size = static_cast<std::uint32_t>(saltSize);
-
-        crypto_argon2(key, static_cast<std::uint32_t>(KEY_BYTES), workArea.data(), config, inputs,
-            crypto_argon2_no_extras);
+    ////////////////////////////////////////////////////////////////////////////////
+    static ProgressCallback forwardIncompleteProgress(const ProgressCallback& progress)
+    {
+        if (!progress)
+        {
+            return {};
+        }
+        return [&progress](int percent)
+        {
+            if (percent < 100)
+            {
+                progress(percent);
+            }
+        };
     }
 
     ////////////////////////////////////////////////////////////////////////////////
@@ -623,11 +624,16 @@ namespace Safe
     }
 
     ////////////////////////////////////////////////////////////////////////////////
-    std::string SafeFile::encryptToJson(const SafeContents& contents, const std::string& password)
+    std::string SafeFile::encryptToJson(const SafeContents& contents, const std::string& password,
+        const ProgressCallback& progress)
     {
         if (password.empty())
         {
             throw std::invalid_argument("Password cannot be empty.");
+        }
+        if (progress)
+        {
+            progress(0);
         }
 
         const KdfParameters kdf{DEFAULT_MEMORY_KIB, DEFAULT_ITERATIONS, DEFAULT_PARALLELISM};
@@ -638,7 +644,7 @@ namespace Safe
 
         std::array<std::uint8_t, KEY_BYTES> key{};
         SensitiveBufferGuard keyGuard{key.data(), key.size()};
-        deriveKey(password, salt.data(), salt.size(), kdf, key.data());
+        deriveKey(password, salt.data(), salt.size(), kdf, key.data(), progress);
 
         const std::string saltBase64 = base64Encode(salt.data(), salt.size());
         const std::string nonceBase64 = base64Encode(nonce.data(), nonce.size());
@@ -649,11 +655,17 @@ namespace Safe
         const std::string additionalData = buildAdditionalData(saltBase64, kdf);
         const std::vector<std::uint8_t> sealed = encryptPayload(payload, key, nonce, additionalData);
 
-        return buildEnvelopeJson(saltBase64, kdf, nonceBase64, sealed);
+        std::string envelope = buildEnvelopeJson(saltBase64, kdf, nonceBase64, sealed);
+        if (progress)
+        {
+            progress(100);
+        }
+        return envelope;
     }
 
     ////////////////////////////////////////////////////////////////////////////////
-    SafeContents SafeFile::decryptFromJson(const std::string& jsonText, const std::string& password)
+    SafeContents SafeFile::decryptFromJson(const std::string& jsonText, const std::string& password,
+        const ProgressCallback& progress)
     {
         const Json document = parseJsonDocument(jsonText, "Safe file");
 
@@ -664,15 +676,24 @@ namespace Safe
             {
                 throw AuthenticationError("Incorrect password or corrupted safe file.");
             }
+            if (progress)
+            {
+                progress(0);
+            }
 
             std::array<std::uint8_t, KEY_BYTES> key{};
             SensitiveBufferGuard keyGuard{key.data(), key.size()};
             deriveKey(password, envelope.kdf.salt.data(), envelope.kdf.salt.size(),
-                envelope.kdf.parameters, key.data());
+                envelope.kdf.parameters, key.data(), progress);
 
             const std::string additionalData = buildAdditionalData(
                 envelope.kdf.canonicalSaltBase64, envelope.kdf.parameters);
-            return decryptPayload(envelope.cipher, key, additionalData);
+            SafeContents contents = decryptPayload(envelope.cipher, key, additionalData);
+            if (progress)
+            {
+                progress(100);
+            }
+            return contents;
         }
         catch (const AuthenticationError&)
         {
@@ -685,7 +706,8 @@ namespace Safe
     }
 
     ////////////////////////////////////////////////////////////////////////////////
-    SafeContents SafeFile::load(const std::filesystem::path& filePath, const std::string& password)
+    SafeContents SafeFile::load(const std::filesystem::path& filePath, const std::string& password,
+        const ProgressCallback& progress)
     {
         std::ifstream file(filePath, std::ios::binary);
         if (!file.is_open())
@@ -700,14 +722,20 @@ namespace Safe
             throw std::runtime_error("Failed to read safe file [" + filePath.string() + "]");
         }
 
-        return decryptFromJson(buffer.str(), password);
+        SafeContents contents = decryptFromJson(buffer.str(), password, forwardIncompleteProgress(progress));
+        if (progress)
+        {
+            progress(100);
+        }
+        return contents;
     }
 
     ////////////////////////////////////////////////////////////////////////////////
     void SafeFile::save(const std::filesystem::path& filePath, const SafeContents& contents,
-        const std::string& password)
+        const std::string& password, const ProgressCallback& progress)
     {
-        const std::string jsonText = encryptToJson(contents, password);
+        const std::string jsonText =
+            encryptToJson(contents, password, forwardIncompleteProgress(progress));
 
         std::ofstream file(filePath, std::ios::binary | std::ios::trunc);
         if (!file.is_open())
@@ -724,6 +752,10 @@ namespace Safe
         if (file.fail())
         {
             throw std::runtime_error("Failed to write safe file [" + filePath.string() + "]");
+        }
+        if (progress)
+        {
+            progress(100);
         }
     }
 }

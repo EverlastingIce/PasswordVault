@@ -6,6 +6,8 @@
 #include <stdexcept>
 #include <string>
 
+#include "Progress.h"
+
 namespace Safe
 {
     struct AppEntry
@@ -43,15 +45,18 @@ namespace Safe
         // Uses Argon2id for the key and XChaCha20-Poly1305 for the payload, with the
         // header authenticated as additional data. Throws std::invalid_argument for
         // an empty password and std::runtime_error on failure.
-        [[nodiscard]] static std::string encryptToJson(const SafeContents& contents, const std::string& password);
+        [[nodiscard]] static std::string encryptToJson(const SafeContents& contents, const std::string& password,
+            const ProgressCallback& progress = {});
 
         // Throws AuthenticationError for a wrong password or tampered data, and
         // std::runtime_error for JSON or schema errors.
-        [[nodiscard]] static SafeContents decryptFromJson(const std::string& jsonText, const std::string& password);
+        [[nodiscard]] static SafeContents decryptFromJson(const std::string& jsonText,
+            const std::string& password, const ProgressCallback& progress = {});
 
-        [[nodiscard]] static SafeContents load(const std::filesystem::path& filePath, const std::string& password);
+        [[nodiscard]] static SafeContents load(const std::filesystem::path& filePath,
+            const std::string& password, const ProgressCallback& progress = {});
 
         static void save(const std::filesystem::path& filePath, const SafeContents& contents,
-            const std::string& password);
+            const std::string& password, const ProgressCallback& progress = {});
     };
 }
