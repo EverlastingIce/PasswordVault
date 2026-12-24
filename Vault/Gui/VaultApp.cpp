@@ -15,6 +15,7 @@ namespace Gui
     constexpr int CLIENT_WIDTH{640};
     constexpr int CLIENT_HEIGHT{500};
     constexpr int MARGIN{24};
+    constexpr int TITLE_X{118};
     constexpr int TITLE_Y{16};
     constexpr int TITLE_HEIGHT{34};
     constexpr int NOTICE_Y{54};
@@ -25,6 +26,11 @@ namespace Gui
     constexpr int ITEM_HEIGHT{30};
     constexpr int ITEM_SPACING{36};
     constexpr int FIELD_HEIGHT{26};
+    constexpr int NAV_BUTTON_WIDTH{84};
+    constexpr int NAV_BUTTON_HEIGHT{28};
+    constexpr int QUIT_Y{16};
+    constexpr int BACK_Y{54};
+    constexpr int NAV_BUTTON_GAP{16};
     constexpr int BUSY_LABEL_Y{434};
     constexpr int BUSY_PROGRESS_Y{456};
     constexpr int BUSY_PROGRESS_HEIGHT{16};
@@ -750,6 +756,23 @@ namespace Gui
     }
 
     ////////////////////////////////////////////////////////////////////////////////
+    bool VaultApp::hasBackNavigation() const
+    {
+        return m_screen != Screen::MainMenu;
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::addNavigation()
+    {
+        addButton("QUIT", ID_QUIT, MARGIN, QUIT_Y, NAV_BUTTON_WIDTH, NAV_BUTTON_HEIGHT);
+        if (hasBackNavigation())
+        {
+            addButton("Go back", ID_BACK, CLIENT_WIDTH - MARGIN - NAV_BUTTON_WIDTH, BACK_Y,
+                NAV_BUTTON_WIDTH, NAV_BUTTON_HEIGHT);
+        }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
     HWND VaultApp::addControl(DWORD exStyle, LPCWSTR className, std::string_view text, DWORD style,
         int x, int y, int width, int height, int id)
     {
@@ -767,7 +790,8 @@ namespace Gui
     ////////////////////////////////////////////////////////////////////////////////
     HWND VaultApp::addTitle(std::string_view text)
     {
-        HWND title = addLabel(text, MARGIN, TITLE_Y, CLIENT_WIDTH - 2 * MARGIN, TITLE_HEIGHT);
+        HWND title = addControl(0, L"STATIC", text, SS_LEFT | SS_NOPREFIX | SS_ENDELLIPSIS,
+            TITLE_X, TITLE_Y, CLIENT_WIDTH - TITLE_X - MARGIN, TITLE_HEIGHT);
         if (title != nullptr && m_titleFont != nullptr)
         {
             SendMessageW(title, WM_SETFONT, reinterpret_cast<WPARAM>(m_titleFont), TRUE);
@@ -805,7 +829,9 @@ namespace Gui
     {
         const std::string notice = m_notice;
         m_notice.clear();
-        m_noticeCtrl = addLabel(notice, MARGIN, NOTICE_Y, CLIENT_WIDTH - 2 * MARGIN, NOTICE_HEIGHT);
+        const int width = CLIENT_WIDTH - 2 * MARGIN -
+            (hasBackNavigation() ? NAV_BUTTON_WIDTH + NAV_BUTTON_GAP : 0);
+        m_noticeCtrl = addLabel(notice, MARGIN, NOTICE_Y, width, NOTICE_HEIGHT);
         return m_noticeCtrl;
     }
 
@@ -910,41 +936,39 @@ namespace Gui
     void VaultApp::buildMainMenu()
     {
         addTitle("Password Vault");
+        addNavigation();
         addNoticeLabel();
 
-        addButton("0. Quit", ID_QUIT, MARGIN, 132, 380, BUTTON_HEIGHT);
-        m_initialFocus = addButton("1. Start a new vault (Create the basic folder)", ID_NEW_VAULT,
-            MARGIN, 132 + BUTTON_SPACING, 380, BUTTON_HEIGHT);
-        addButton("2. Open a folder", ID_OPEN_FOLDER, MARGIN, 132 + 2 * BUTTON_SPACING, 380, BUTTON_HEIGHT);
+        m_initialFocus = addButton("Start a new vault", ID_NEW_VAULT, MARGIN, 132, 380, BUTTON_HEIGHT);
+        addButton("Open a folder", ID_OPEN_FOLDER, MARGIN, 132 + BUTTON_SPACING, 380, BUTTON_HEIGHT);
     }
 
     ////////////////////////////////////////////////////////////////////////////////
     void VaultApp::buildNewVault()
     {
         addTitle("Start a new vault");
+        addNavigation();
         addNoticeLabel();
 
         addLabel("Enter a name for the new vault (leave empty for the default \"Vault\"):",
             MARGIN, CONTENT_TOP, CLIENT_WIDTH - 2 * MARGIN, 22);
         m_initialFocus = addEdit(ID_NAME_EDIT, MARGIN, CONTENT_TOP + 26, 420, FIELD_HEIGHT);
         addButton("Create vault", ID_CONFIRM, MARGIN, CONTENT_TOP + 70, 150, BUTTON_HEIGHT, true);
-        addButton("Go back", ID_BACK, MARGIN + 162, CONTENT_TOP + 70, 150, BUTTON_HEIGHT);
     }
 
     ////////////////////////////////////////////////////////////////////////////////
     void VaultApp::buildFolderList()
     {
         addTitle("Open a folder");
+        addNavigation();
         addNoticeLabel();
 
         addLabel("Existing folders:", MARGIN, CONTENT_TOP, CLIENT_WIDTH - 2 * MARGIN, 22);
         int y = CONTENT_TOP + 28;
-        addButton("0. Go back", ID_BACK, MARGIN, y, 440, ITEM_HEIGHT);
-        y += ITEM_SPACING;
 
         for (std::size_t index = 0; index < m_folders.size(); ++index)
         {
-            const HWND button = addButton(std::to_string(index + 1) + ". " + fileNameText(m_folders[index]),
+            const HWND button = addButton(fileNameText(m_folders[index]),
                 ID_ITEM_BASE + static_cast<int>(index), MARGIN, y, 440, ITEM_HEIGHT);
             if (m_initialFocus == nullptr)
             {
@@ -958,17 +982,18 @@ namespace Gui
     void VaultApp::buildOpenedFolder()
     {
         addTitle("Folder: " + fileNameText(m_currentFolder));
+        addNavigation();
         addNoticeLabel();
 
-        m_initialFocus = addButton("0. Go back (close folder)", ID_BACK, MARGIN, 132, 380, BUTTON_HEIGHT);
-        addButton("1. Create a new safe", ID_CREATE_SAFE, MARGIN, 132 + BUTTON_SPACING, 380, BUTTON_HEIGHT);
-        addButton("2. Open a safe", ID_OPEN_SAFE, MARGIN, 132 + 2 * BUTTON_SPACING, 380, BUTTON_HEIGHT);
+        m_initialFocus = addButton("Create a new safe", ID_CREATE_SAFE, MARGIN, 132, 380, BUTTON_HEIGHT);
+        addButton("Open a safe", ID_OPEN_SAFE, MARGIN, 132 + BUTTON_SPACING, 380, BUTTON_HEIGHT);
     }
 
     ////////////////////////////////////////////////////////////////////////////////
     void VaultApp::buildNewSafe()
     {
         addTitle("Folder: " + fileNameText(m_currentFolder) + " > Create a new safe");
+        addNavigation();
         addNoticeLabel();
 
         int y = CONTENT_TOP;
@@ -990,7 +1015,6 @@ namespace Gui
         y += 68;
 
         addButton("Create safe", ID_CONFIRM, MARGIN, y, 150, BUTTON_HEIGHT, true);
-        addButton("Go back", ID_BACK, MARGIN + 162, y, 150, BUTTON_HEIGHT);
         updateStrengthDisplay();
     }
 
@@ -998,16 +1022,15 @@ namespace Gui
     void VaultApp::buildSafeList()
     {
         addTitle("Folder: " + fileNameText(m_currentFolder) + " > Open a safe");
+        addNavigation();
         addNoticeLabel();
 
         addLabel("Existing safes:", MARGIN, CONTENT_TOP, CLIENT_WIDTH - 2 * MARGIN, 22);
         int y = CONTENT_TOP + 28;
-        addButton("0. Go back", ID_BACK, MARGIN, y, 440, ITEM_HEIGHT);
-        y += ITEM_SPACING;
 
         for (std::size_t index = 0; index < m_safes.size(); ++index)
         {
-            const HWND button = addButton(std::to_string(index + 1) + ". " + fileNameText(m_safes[index]),
+            const HWND button = addButton(fileNameText(m_safes[index]),
                 ID_ITEM_BASE + static_cast<int>(index), MARGIN, y, 440, ITEM_HEIGHT);
             if (m_initialFocus == nullptr)
             {
@@ -1022,6 +1045,7 @@ namespace Gui
     {
         const std::string safeName = fileNameText(m_selectedSafePath);
         addTitle("Folder: " + fileNameText(m_currentFolder) + " > Open a safe");
+        addNavigation();
         addNoticeLabel();
 
         addLabel("Safe: " + safeName, MARGIN, CONTENT_TOP, CLIENT_WIDTH - 2 * MARGIN, 22);
@@ -1029,18 +1053,18 @@ namespace Gui
             CLIENT_WIDTH - 2 * MARGIN, 22);
         m_initialFocus = addEdit(ID_PASSWORD_EDIT, MARGIN, CONTENT_TOP + 60, 420, FIELD_HEIGHT, true);
         addButton("Open safe", ID_CONFIRM, MARGIN, CONTENT_TOP + 104, 150, BUTTON_HEIGHT, true);
-        addButton("Go back", ID_BACK, MARGIN + 162, CONTENT_TOP + 104, 150, BUTTON_HEIGHT);
     }
 
     ////////////////////////////////////////////////////////////////////////////////
     void VaultApp::buildOpenedSafe()
     {
         addTitle("Folder: " + fileNameText(m_currentFolder) + " > Safe: " + fileNameText(m_currentSafePath));
+        addNavigation();
         addNoticeLabel();
 
-        m_initialFocus = addButton("0. Go back (close safe)", ID_BACK, MARGIN, 132, 420, BUTTON_HEIGHT);
-        addButton("1. Check the safe app list", ID_VIEW_APPS, MARGIN, 132 + BUTTON_SPACING, 420, BUTTON_HEIGHT);
-        addButton("2. Add a new app", ID_ADD_APP, MARGIN, 132 + 2 * BUTTON_SPACING, 420, BUTTON_HEIGHT);
+        m_initialFocus = addButton("Check the safe app list", ID_VIEW_APPS, MARGIN, 132, 420,
+            BUTTON_HEIGHT);
+        addButton("Add a new app", ID_ADD_APP, MARGIN, 132 + BUTTON_SPACING, 420, BUTTON_HEIGHT);
     }
 
     ////////////////////////////////////////////////////////////////////////////////
@@ -1048,17 +1072,16 @@ namespace Gui
     {
         const std::string safeName = fileNameText(m_currentSafePath);
         addTitle("Folder: " + fileNameText(m_currentFolder) + " > Safe: " + safeName + " > App list");
+        addNavigation();
         addNoticeLabel();
 
         addLabel("Apps in safe [" + safeName + "]:", MARGIN, CONTENT_TOP, CLIENT_WIDTH - 2 * MARGIN, 22);
         int y = CONTENT_TOP + 28;
-        addButton("0. Go back", ID_BACK, MARGIN, y, 440, ITEM_HEIGHT);
-        y += ITEM_SPACING;
 
         for (std::size_t index = 0; index < m_appNames.size(); ++index)
         {
-            const HWND button = addButton(std::to_string(index + 1) + ". " + m_appNames[index],
-                ID_ITEM_BASE + static_cast<int>(index), MARGIN, y, 440, ITEM_HEIGHT);
+            const HWND button = addButton(m_appNames[index], ID_ITEM_BASE + static_cast<int>(index),
+                MARGIN, y, 440, ITEM_HEIGHT);
             if (m_initialFocus == nullptr)
             {
                 m_initialFocus = button;
@@ -1077,12 +1100,12 @@ namespace Gui
 
         addTitle("Folder: " + fileNameText(m_currentFolder) + " > Safe: " +
             fileNameText(m_currentSafePath) + " > App: " + m_currentAppName);
+        addNavigation();
         addNoticeLabel();
 
         addLabel("App: " + m_currentAppName, MARGIN, CONTENT_TOP, CLIENT_WIDTH - 2 * MARGIN, 22);
         addLabel("Username: " + username, MARGIN, CONTENT_TOP + 30, CLIENT_WIDTH - 2 * MARGIN, 22);
         addLabel("Password: " + password, MARGIN, CONTENT_TOP + 60, CLIENT_WIDTH - 2 * MARGIN, 22);
-        addButton("0. Go back", ID_BACK, MARGIN, CONTENT_TOP + 110, 420, BUTTON_HEIGHT);
         m_initialFocus = GetDlgItem(m_hwnd, ID_BACK);
     }
 
@@ -1091,6 +1114,7 @@ namespace Gui
     {
         addTitle("Folder: " + fileNameText(m_currentFolder) + " > Safe: " +
             fileNameText(m_currentSafePath) + " > Add a new app");
+        addNavigation();
         addNoticeLabel();
 
         int y = CONTENT_TOP;
@@ -1116,7 +1140,6 @@ namespace Gui
         y += 68;
 
         addButton("Add app", ID_CONFIRM, MARGIN, y, 150, BUTTON_HEIGHT, true);
-        addButton("Go back", ID_BACK, MARGIN + 162, y, 150, BUTTON_HEIGHT);
         updateStrengthDisplay();
     }
 

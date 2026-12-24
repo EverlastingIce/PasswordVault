@@ -86,6 +86,8 @@ namespace Gui
         void updateStrengthDisplay();
 
         void clearControls();
+        bool hasBackNavigation() const;
+        void addNavigation();
         HWND addControl(DWORD exStyle, LPCWSTR className, std::string_view text, DWORD style,
             int x, int y, int width, int height, int id = 0);
         HWND addTitle(std::string_view text);
