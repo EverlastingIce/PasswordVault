@@ -27,6 +27,7 @@
 #include <windows.h>
 #endif
 
+#include "PasswordGenerator.h"
 #include "PasswordStrength.h"
 #include "PasswordStrengthDisplay.h"
 #include "ProgressBar.h"
@@ -64,6 +65,18 @@ namespace Cli
         return 80;
     }
 #endif
+
+    ////////////////////////////////////////////////////////////////////////////////
+    static std::string normalizedAnswer(std::string_view answer)
+    {
+        std::string normalized = Core::trim(answer);
+        std::transform(normalized.begin(), normalized.end(), normalized.begin(),
+            [](unsigned char character)
+            {
+                return static_cast<char>(std::tolower(character));
+            });
+        return normalized;
+    }
 
     ////////////////////////////////////////////////////////////////////////////////
     Cli::Cli(std::istream& input, std::ostream& output, std::filesystem::path appDir)
@@ -376,12 +389,7 @@ namespace Cli
                         return;
                     }
 
-                    answer = Core::trim(answer);
-                    std::transform(answer.begin(), answer.end(), answer.begin(),
-                        [](unsigned char character)
-                        {
-                            return static_cast<char>(std::tolower(character));
-                        });
+                    answer = normalizedAnswer(answer);
 
                     if (answer == "y" || answer == "yes")
                     {
@@ -674,83 +682,215 @@ namespace Cli
             return;
         }
 
+        std::string appPassword;
         for (;;)
         {
-            std::string appPassword;
-            if (!promptPassword("Enter a password for app [" + appName + "]: ", appPassword))
+            m_out << "\nSet the password for app [" << appName << "]:\n";
+            m_out << "  0. Go back\n";
+            m_out << "  1. Enter a new password\n";
+            m_out << "  2. Generate a new password\n";
+            m_out << "Choose an option: ";
+
+            int rawPasswordChoice = static_cast<int>(PasswordChoice::Invalid);
+            const InputStatus status = readNumber(rawPasswordChoice);
+            if (status == InputStatus::EndOfInput)
             {
-                if (!m_endOfInput)
-                {
-                    m_notice = "Password entry cancelled.";
-                }
                 return;
             }
-            if (appPassword.empty())
+            if (status == InputStatus::Invalid ||
+                rawPasswordChoice < static_cast<int>(PasswordChoice::GoBack) ||
+                rawPasswordChoice > static_cast<int>(PasswordChoice::Generate))
             {
-                m_notice = "Password cannot be empty.";
-                return;
+                m_out << "Invalid option. Please choose a number from the menu.\n";
+                continue;
             }
 
-            std::string confirmation;
-            if (!promptPassword("Confirm the password for app [" + appName + "]: ", confirmation, false))
+            bool passwordReady = false;
+            switch (static_cast<PasswordChoice>(rawPasswordChoice))
             {
-                if (!m_endOfInput)
-                {
-                    m_notice = "Password entry cancelled.";
-                }
+            case PasswordChoice::GoBack:
                 return;
-            }
-
-            if (appPassword == confirmation)
-            {
-                try
+            case PasswordChoice::Generate:
+                passwordReady = promptGeneratedPassword(appName, appPassword);
+                if (!passwordReady && m_endOfInput)
                 {
-                    Safe::SafeContents updated = contents;
-                    updated.apps[appName] = Safe::AppEntry{username, appPassword};
+                    return;
+                }
+                break;
+            case PasswordChoice::Manual:
+                for (;;)
+                {
+                    std::string entry;
+                    if (!promptPassword("Enter a password for app [" + appName + "]: ", entry))
                     {
-                        ProgressBar progress(m_out, "Encrypting safe");
-                        Safe::SafeFile::save(safePath, updated, safePassword,
-                            [&progress](int percent) { progress.update(percent); });
+                        if (!m_endOfInput)
+                        {
+                            m_notice = "Password entry cancelled.";
+                        }
+                        return;
                     }
-                    contents = std::move(updated);
-                    m_notice = "Added app [" + appName + "] to safe [" + safeName + "]";
+                    if (entry.empty())
+                    {
+                        m_notice = "Password cannot be empty.";
+                        return;
+                    }
+
+                    std::string confirmation;
+                    if (!promptPassword("Confirm the password for app [" + appName + "]: ", confirmation, false))
+                    {
+                        if (!m_endOfInput)
+                        {
+                            m_notice = "Password entry cancelled.";
+                        }
+                        return;
+                    }
+
+                    if (entry == confirmation)
+                    {
+                        appPassword = std::move(entry);
+                        passwordReady = true;
+                        break;
+                    }
+
+                    m_out << "\nPasswords do not match.\n";
+                    for (;;)
+                    {
+                        m_out << "Do you want to retry entering the password? (y/n): ";
+                        m_out.flush();
+
+                        std::string answer;
+                        if (!std::getline(m_in, answer))
+                        {
+                            m_endOfInput = true;
+                            return;
+                        }
+
+                        answer = normalizedAnswer(answer);
+
+                        if (answer == "y" || answer == "yes")
+                        {
+                            break;
+                        }
+                        if (answer == "n" || answer == "no" || answer.empty())
+                        {
+                            m_notice = "Passwords do not match. App [" + appName +
+                                "] was not added to safe [" + safeName + "].";
+                            return;
+                        }
+
+                        m_out << "Please answer yes or no.\n";
+                    }
                 }
-                catch (const std::exception& error)
-                {
-                    m_notice = std::string("Could not add app: ") + error.what();
-                }
-                return;
+                break;
+            case PasswordChoice::Invalid:
+                break;
             }
 
-            m_out << "\nPasswords do not match.\n";
+            if (passwordReady)
+            {
+                break;
+            }
+        }
+
+        try
+        {
+            Safe::SafeContents updated = contents;
+            updated.apps[appName] = Safe::AppEntry{username, appPassword};
+            {
+                ProgressBar progress(m_out, "Encrypting safe");
+                Safe::SafeFile::save(safePath, updated, safePassword,
+                    [&progress](int percent) { progress.update(percent); });
+            }
+            contents = std::move(updated);
+            m_notice = "Added app [" + appName + "] to safe [" + safeName + "]";
+        }
+        catch (const std::exception& error)
+        {
+            m_notice = std::string("Could not add app: ") + error.what();
+        }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    bool Cli::promptGeneratedPassword(const std::string& appName, std::string& password)
+    {
+        for (;;)
+        {
+            m_out << "\nGenerate a new password for app [" << appName << "]:\n";
+            m_out << "  0. Go back\n";
+            m_out << "  1. Weak (7 letters)\n";
+            m_out << "  2. Medium (10 letters and numbers)\n";
+            m_out << "  3. Strong (16 letters, numbers, and symbols)\n";
+            m_out << "Choose a difficulty: ";
+
+            int rawChoice = static_cast<int>(DifficultyChoice::Invalid);
+            const InputStatus status = readNumber(rawChoice);
+            if (status == InputStatus::EndOfInput)
+            {
+                return false;
+            }
+            if (status == InputStatus::Invalid ||
+                rawChoice < static_cast<int>(DifficultyChoice::GoBack) ||
+                rawChoice > static_cast<int>(DifficultyChoice::Strong))
+            {
+                m_out << "Invalid option. Please choose a number from the menu.\n";
+                continue;
+            }
+
+            Core::StrengthLevel difficulty = Core::StrengthLevel::Weak;
+            switch (static_cast<DifficultyChoice>(rawChoice))
+            {
+            case DifficultyChoice::GoBack:
+                return false;
+            case DifficultyChoice::Weak:
+                difficulty = Core::StrengthLevel::Weak;
+                break;
+            case DifficultyChoice::Medium:
+                difficulty = Core::StrengthLevel::Medium;
+                break;
+            case DifficultyChoice::Strong:
+                difficulty = Core::StrengthLevel::Strong;
+                break;
+            case DifficultyChoice::Invalid:
+                continue;
+            }
+
+            std::string generated;
+            try
+            {
+                generated = Core::generatePassword(difficulty);
+            }
+            catch (const std::exception& error)
+            {
+                m_out << "Could not generate password: " << error.what() << "\n";
+                continue;
+            }
+
+            const Core::PasswordStrength strength = Core::evaluatePasswordStrength(generated);
+            m_out << "\nGenerated password: " << generated << "\n";
+            m_out << formatLengthStrength(strength) << "\n";
+            m_out << formatContentStrength(strength) << "\n";
+
             for (;;)
             {
-                m_out << "Do you want to retry entering the password? (y/n): ";
+                m_out << "Accept this password? (y/n): ";
                 m_out.flush();
 
                 std::string answer;
                 if (!std::getline(m_in, answer))
                 {
                     m_endOfInput = true;
-                    return;
+                    return false;
                 }
 
-                answer = Core::trim(answer);
-                std::transform(answer.begin(), answer.end(), answer.begin(),
-                    [](unsigned char character)
-                    {
-                        return static_cast<char>(std::tolower(character));
-                    });
-
+                answer = normalizedAnswer(answer);
                 if (answer == "y" || answer == "yes")
                 {
-                    break;
+                    password = std::move(generated);
+                    return true;
                 }
                 if (answer == "n" || answer == "no" || answer.empty())
                 {
-                    m_notice = "Passwords do not match. App [" + appName +
-                        "] was not added to safe [" + safeName + "].";
-                    return;
+                    break;
                 }
 
                 m_out << "Please answer yes or no.\n";

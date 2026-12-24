@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "Cli.h"
+#include "PasswordStrength.h"
 #include "ProgressBar.h"
 #include "Safe.h"
 #include "SafeFile.h"
@@ -687,7 +688,7 @@ TEST_F(CliTest, OpenedSafeOffersAppListAndAddApp)
 
     const CliResult result = runCli(
         "2\n1\n2\n1\nvault-pass\n"
-        "2\nGitHub\nalice\napp-pass-123\napp-pass-123\n"
+        "2\nGitHub\nalice\n1\napp-pass-123\napp-pass-123\n"
         "1\nbogus\n9\n1\nbogus\n0\n0\n"
         "0\n0\n0\n");
 
@@ -768,7 +769,7 @@ TEST_F(CliTest, AddingAppRejectsEmptyOrDuplicateFields)
         "2\n\n"
         "2\nGitHub\n"
         "2\nGitLab\n\n"
-        "2\nBitbucket\nbob\n\n"
+        "2\nBitbucket\nbob\n1\n\n"
         "0\n0\n0\n");
 
     EXPECT_EQ(result.exitCode, 0);
@@ -790,7 +791,7 @@ TEST_F(CliTest, MismatchedAppPasswordsAskToRetryAndSucceed)
 
     const CliResult result = runCli(
         "2\n1\n2\n1\nvault-pass\n"
-        "2\nGitHub\nalice\nfirst-pass\nsecond-pass\ny\ncorrect-pass\ncorrect-pass\n"
+        "2\nGitHub\nalice\n1\nfirst-pass\nsecond-pass\ny\ncorrect-pass\ncorrect-pass\n"
         "0\n0\n0\n");
 
     EXPECT_EQ(result.exitCode, 0);
@@ -817,7 +818,7 @@ TEST_F(CliTest, MismatchedAppPasswordsDecliningRetryDoesNotAddApp)
 
     const CliResult result = runCli(
         "2\n1\n2\n1\nvault-pass\n"
-        "2\nGitHub\nalice\nfirst-pass\nsecond-pass\nmaybe\nno\n"
+        "2\nGitHub\nalice\n1\nfirst-pass\nsecond-pass\nmaybe\nno\n"
         "0\n0\n0\n");
 
     EXPECT_EQ(result.exitCode, 0);
@@ -827,6 +828,113 @@ TEST_F(CliTest, MismatchedAppPasswordsDecliningRetryDoesNotAddApp)
     EXPECT_NE(result.output.find("Passwords do not match. App [GitHub] was not added to safe [safe.vt]."),
         std::string::npos);
     EXPECT_EQ(result.output.find("Added app"), std::string::npos);
+
+    const Safe::SafeContents contents = Safe::SafeFile::load(m_appDir / "Work" / "safe.vt", "vault-pass");
+    EXPECT_TRUE(contents.apps.empty());
+}
+
+TEST_F(CliTest, GeneratedPasswordsMatchSelectedDifficulty)
+{
+    Safe::Safe work{m_appDir, "Work"};
+    work.createNewSafeFile("safe.vt", "vault-pass");
+
+    const CliResult result = runCli(
+        "2\n1\n2\n1\nvault-pass\n"
+        "2\nGenWeak\nalice\n2\n1\ny\n"
+        "2\nGenMedium\nbob\n2\n2\ny\n"
+        "2\nGenStrong\ncarol\n2\n3\ny\n"
+        "0\n0\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_EQ(countOccurrences(result.output, "Generated password: "), 3u);
+    EXPECT_EQ(countOccurrences(result.output, "Accept this password? (y/n): "), 3u);
+    EXPECT_EQ(countOccurrences(result.output, "Length: "), 3u);
+    EXPECT_EQ(countOccurrences(result.output, "Content: "), 3u);
+    EXPECT_EQ(countOccurrences(result.output, "Confirm the password for app ["), 0u);
+    EXPECT_NE(result.output.find("Added app [GenWeak] to safe [safe.vt]"), std::string::npos);
+    EXPECT_NE(result.output.find("Added app [GenMedium] to safe [safe.vt]"), std::string::npos);
+    EXPECT_NE(result.output.find("Added app [GenStrong] to safe [safe.vt]"), std::string::npos);
+
+    const Safe::SafeContents contents = Safe::SafeFile::load(m_appDir / "Work" / "safe.vt", "vault-pass");
+    ASSERT_EQ(contents.apps.size(), 3u);
+    EXPECT_EQ(contents.apps.at("GenWeak").username, "alice");
+    EXPECT_EQ(contents.apps.at("GenMedium").username, "bob");
+    EXPECT_EQ(contents.apps.at("GenStrong").username, "carol");
+
+    const std::string weak = contents.apps.at("GenWeak").password;
+    const Core::PasswordStrength weakStrength = Core::evaluatePasswordStrength(weak);
+    EXPECT_EQ(weak.size(), 7u);
+    EXPECT_EQ(weakStrength.lengthLevel, Core::StrengthLevel::Weak);
+    EXPECT_EQ(weakStrength.contentLevel, Core::StrengthLevel::Weak);
+    EXPECT_TRUE(weakStrength.hasLetters);
+    EXPECT_FALSE(weakStrength.hasNumbers);
+    EXPECT_FALSE(weakStrength.hasSymbols);
+    EXPECT_NE(result.output.find("Generated password: " + weak), std::string::npos);
+
+    const std::string medium = contents.apps.at("GenMedium").password;
+    const Core::PasswordStrength mediumStrength = Core::evaluatePasswordStrength(medium);
+    EXPECT_EQ(medium.size(), 10u);
+    EXPECT_EQ(mediumStrength.lengthLevel, Core::StrengthLevel::Medium);
+    EXPECT_EQ(mediumStrength.contentLevel, Core::StrengthLevel::Medium);
+    EXPECT_TRUE(mediumStrength.hasLetters);
+    EXPECT_TRUE(mediumStrength.hasNumbers);
+    EXPECT_FALSE(mediumStrength.hasSymbols);
+    EXPECT_NE(result.output.find("Generated password: " + medium), std::string::npos);
+
+    const std::string strong = contents.apps.at("GenStrong").password;
+    const Core::PasswordStrength strongStrength = Core::evaluatePasswordStrength(strong);
+    EXPECT_EQ(strong.size(), 16u);
+    EXPECT_EQ(strongStrength.lengthLevel, Core::StrengthLevel::Strong);
+    EXPECT_EQ(strongStrength.contentLevel, Core::StrengthLevel::Strong);
+    EXPECT_TRUE(strongStrength.hasLetters);
+    EXPECT_TRUE(strongStrength.hasNumbers);
+    EXPECT_TRUE(strongStrength.hasSymbols);
+    EXPECT_NE(result.output.find("Generated password: " + strong), std::string::npos);
+}
+
+TEST_F(CliTest, GeneratedPasswordCanBeRejectedAndRegenerated)
+{
+    Safe::Safe work{m_appDir, "Work"};
+    work.createNewSafeFile("safe.vt", "vault-pass");
+
+    const CliResult result = runCli(
+        "2\n1\n2\n1\nvault-pass\n"
+        "2\nGenRetry\nalice\n2\n1\nmaybe\nn\n3\ny\n"
+        "0\n0\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("Please answer yes or no."), std::string::npos);
+    EXPECT_EQ(countOccurrences(result.output, "Generated password: "), 2u);
+    EXPECT_EQ(countOccurrences(result.output, "Accept this password? (y/n): "), 3u);
+    EXPECT_EQ(countOccurrences(result.output, "Confirm the password for app ["), 0u);
+    EXPECT_NE(result.output.find("Added app [GenRetry] to safe [safe.vt]"), std::string::npos);
+
+    const Safe::SafeContents contents = Safe::SafeFile::load(m_appDir / "Work" / "safe.vt", "vault-pass");
+    ASSERT_EQ(contents.apps.size(), 1u);
+    const std::string saved = contents.apps.at("GenRetry").password;
+    const Core::PasswordStrength strength = Core::evaluatePasswordStrength(saved);
+    EXPECT_EQ(saved.size(), 16u);
+    EXPECT_EQ(strength.lengthLevel, Core::StrengthLevel::Strong);
+    EXPECT_EQ(strength.contentLevel, Core::StrengthLevel::Strong);
+}
+
+TEST_F(CliTest, GeneratedPasswordMenusRejectInvalidChoicesAndGoBack)
+{
+    Safe::Safe work{m_appDir, "Work"};
+    work.createNewSafeFile("safe.vt", "vault-pass");
+
+    const CliResult result = runCli(
+        "2\n1\n2\n1\nvault-pass\n"
+        "2\nCancelGen\nalice\n9\n2\n9\n0\n0\n"
+        "0\n0\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_EQ(countOccurrences(result.output, "Invalid option. Please choose a number from the menu."), 2u);
+    EXPECT_EQ(countOccurrences(result.output, "Generate a new password for app [CancelGen]:"), 2u);
+    EXPECT_NE(result.output.find("Set the password for app [CancelGen]:"), std::string::npos);
+    EXPECT_NE(result.output.find("Go back"), std::string::npos);
+    EXPECT_EQ(result.output.find("Generated password: "), std::string::npos);
+    EXPECT_NE(result.output.find("Goodbye."), std::string::npos);
 
     const Safe::SafeContents contents = Safe::SafeFile::load(m_appDir / "Work" / "safe.vt", "vault-pass");
     EXPECT_TRUE(contents.apps.empty());

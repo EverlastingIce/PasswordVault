@@ -46,7 +46,8 @@ namespace Gui
             OpenedSafe,
             AppList,
             AppEntry,
-            AddApp
+            AddApp,
+            GeneratePassword
         };
 
         struct WorkerResult
@@ -89,6 +90,8 @@ namespace Gui
         void removeBusyControls();
         void setInteractiveControlsEnabled(bool enabled);
         void updateStrengthDisplay();
+        void updateGeneratedPasswordDisplay();
+        void clearAddAppDraft();
 
         void clearControls();
         bool hasBackNavigation() const;
@@ -117,6 +120,7 @@ namespace Gui
         void buildAppList();
         void buildAppEntry();
         void buildAddApp();
+        void buildGeneratePassword();
 
         void openFolderList();
         void createVault();
@@ -125,6 +129,9 @@ namespace Gui
         void openSafe();
         void openAppList();
         void addApp();
+        void openPasswordGenerator();
+        void generateNewPassword(Core::StrengthLevel difficulty);
+        void acceptGeneratedPassword();
         void copyAppField(bool password);
 
         HINSTANCE m_instance;
@@ -162,5 +169,10 @@ namespace Gui
         std::vector<std::filesystem::path> m_safes;
         std::vector<std::string> m_appNames;
         std::string m_currentAppName;
+        std::string m_addAppDraftName;
+        std::string m_addAppDraftUsername;
+        std::string m_addAppDraftPassword;
+        std::string m_addAppDraftConfirmation;
+        bool m_restoreAddAppDraft{false};
     };
 }

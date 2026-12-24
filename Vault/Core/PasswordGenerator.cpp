@@ -1,0 +1,97 @@
+#include "PasswordGenerator.h"
+
+#include <cstdint>
+#include <string_view>
+#include <utility>
+
+#include "SecureRandom.h"
+
+namespace Core
+{
+    constexpr std::size_t WEAK_LENGTH{7};
+    constexpr std::size_t MEDIUM_LENGTH{10};
+    constexpr std::size_t STRONG_LENGTH{16};
+    constexpr std::string_view LETTER_CHARACTERS{
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"};
+    constexpr std::string_view NUMBER_CHARACTERS{"0123456789"};
+    constexpr std::string_view SYMBOL_CHARACTERS{"!@#$%^&*()-_=+[]{};:,.?"};
+
+    ////////////////////////////////////////////////////////////////////////////////
+    static std::uint32_t randomValue()
+    {
+        std::uint8_t bytes[4]{};
+        fillSecureRandom(bytes, sizeof(bytes));
+        return (static_cast<std::uint32_t>(bytes[0]) << 24) |
+            (static_cast<std::uint32_t>(bytes[1]) << 16) |
+            (static_cast<std::uint32_t>(bytes[2]) << 8) |
+            static_cast<std::uint32_t>(bytes[3]);
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    static std::size_t randomIndex(std::size_t bound)
+    {
+        const std::uint64_t range = std::uint64_t{1} << 32;
+        const std::uint64_t limit = range - (range % bound);
+        std::uint32_t value = 0;
+        do
+        {
+            value = randomValue();
+        } while (value >= limit);
+        return static_cast<std::size_t>(value % bound);
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    static char randomCharacter(std::string_view characters)
+    {
+        return characters[randomIndex(characters.size())];
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    static void shuffle(std::string& text)
+    {
+        for (std::size_t index = text.size(); index > 1; --index)
+        {
+            const std::size_t swapIndex = randomIndex(index);
+            std::swap(text[index - 1], text[swapIndex]);
+        }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    std::string generatePassword(StrengthLevel difficulty)
+    {
+        std::string password;
+        password.reserve(STRONG_LENGTH);
+        std::string allowed;
+        std::size_t targetLength = 0;
+
+        switch (difficulty)
+        {
+        case StrengthLevel::Weak:
+            allowed = std::string(LETTER_CHARACTERS);
+            targetLength = WEAK_LENGTH;
+            break;
+        case StrengthLevel::Medium:
+            allowed = std::string(LETTER_CHARACTERS) + std::string(NUMBER_CHARACTERS);
+            targetLength = MEDIUM_LENGTH;
+            password.push_back(randomCharacter(LETTER_CHARACTERS));
+            password.push_back(randomCharacter(NUMBER_CHARACTERS));
+            break;
+        case StrengthLevel::Strong:
+            allowed = std::string(LETTER_CHARACTERS) + std::string(NUMBER_CHARACTERS) +
+                std::string(SYMBOL_CHARACTERS);
+            targetLength = STRONG_LENGTH;
+            password.push_back(randomCharacter(LETTER_CHARACTERS));
+            password.push_back(randomCharacter(NUMBER_CHARACTERS));
+            password.push_back(randomCharacter(SYMBOL_CHARACTERS));
+            break;
+        }
+
+        while (password.size() < targetLength)
+        {
+            password.push_back(randomCharacter(allowed));
+        }
+
+        shuffle(password);
+        return password;
+    }
+}

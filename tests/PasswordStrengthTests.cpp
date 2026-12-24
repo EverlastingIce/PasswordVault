@@ -1,7 +1,11 @@
 #include <gtest/gtest.h>
 
+#include <cctype>
+#include <set>
 #include <string>
+#include <string_view>
 
+#include "PasswordGenerator.h"
 #include "PasswordStrength.h"
 #include "PasswordStrengthDisplay.h"
 
@@ -146,4 +150,78 @@ TEST(PasswordStrengthTest, LengthAndContentAreScoredIndependently)
     const Core::PasswordStrength shortButAllCategories = Core::evaluatePasswordStrength("a1!");
     EXPECT_EQ(shortButAllCategories.lengthLevel, Core::StrengthLevel::Weak);
     EXPECT_EQ(shortButAllCategories.contentLevel, Core::StrengthLevel::Strong);
+}
+
+TEST(PasswordGeneratorTest, WeakGeneratesLettersOnlyWithWeakStrength)
+{
+    for (int attempt = 0; attempt < 20; ++attempt)
+    {
+        const std::string password = Core::generatePassword(Core::StrengthLevel::Weak);
+        const Core::PasswordStrength strength = Core::evaluatePasswordStrength(password);
+
+        EXPECT_EQ(password.size(), 7u);
+        EXPECT_EQ(strength.lengthLevel, Core::StrengthLevel::Weak);
+        EXPECT_EQ(strength.contentLevel, Core::StrengthLevel::Weak);
+        EXPECT_TRUE(strength.hasLetters);
+        EXPECT_FALSE(strength.hasNumbers);
+        EXPECT_FALSE(strength.hasSymbols);
+        for (const char character : password)
+        {
+            EXPECT_NE(std::isalpha(static_cast<unsigned char>(character)), 0);
+        }
+    }
+}
+
+TEST(PasswordGeneratorTest, MediumGeneratesLettersAndNumbersWithMediumStrength)
+{
+    for (int attempt = 0; attempt < 20; ++attempt)
+    {
+        const std::string password = Core::generatePassword(Core::StrengthLevel::Medium);
+        const Core::PasswordStrength strength = Core::evaluatePasswordStrength(password);
+
+        EXPECT_EQ(password.size(), 10u);
+        EXPECT_EQ(strength.lengthLevel, Core::StrengthLevel::Medium);
+        EXPECT_EQ(strength.contentLevel, Core::StrengthLevel::Medium);
+        EXPECT_TRUE(strength.hasLetters);
+        EXPECT_TRUE(strength.hasNumbers);
+        EXPECT_FALSE(strength.hasSymbols);
+        for (const char character : password)
+        {
+            const unsigned char byte = static_cast<unsigned char>(character);
+            EXPECT_TRUE(std::isalpha(byte) != 0 || std::isdigit(byte) != 0);
+        }
+    }
+}
+
+TEST(PasswordGeneratorTest, StrongGeneratesAllCategoriesWithStrongStrength)
+{
+    constexpr std::string_view SYMBOLS{"!@#$%^&*()-_=+[]{};:,.?"};
+    for (int attempt = 0; attempt < 20; ++attempt)
+    {
+        const std::string password = Core::generatePassword(Core::StrengthLevel::Strong);
+        const Core::PasswordStrength strength = Core::evaluatePasswordStrength(password);
+
+        EXPECT_EQ(password.size(), 16u);
+        EXPECT_EQ(strength.lengthLevel, Core::StrengthLevel::Strong);
+        EXPECT_EQ(strength.contentLevel, Core::StrengthLevel::Strong);
+        EXPECT_TRUE(strength.hasLetters);
+        EXPECT_TRUE(strength.hasNumbers);
+        EXPECT_TRUE(strength.hasSymbols);
+        for (const char character : password)
+        {
+            const unsigned char byte = static_cast<unsigned char>(character);
+            EXPECT_TRUE(std::isalnum(byte) != 0 || SYMBOLS.find(character) != std::string_view::npos);
+        }
+    }
+}
+
+TEST(PasswordGeneratorTest, GeneratedPasswordsAreRandomized)
+{
+    std::set<std::string> generated;
+    for (int attempt = 0; attempt < 10; ++attempt)
+    {
+        generated.insert(Core::generatePassword(Core::StrengthLevel::Strong));
+    }
+
+    EXPECT_GT(generated.size(), 1u);
 }

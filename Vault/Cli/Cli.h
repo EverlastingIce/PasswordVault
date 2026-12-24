@@ -24,6 +24,23 @@ namespace Cli
             EndOfInput
         };
 
+        enum class PasswordChoice : int
+        {
+            Invalid = -1,
+            GoBack = 0,
+            Manual = 1,
+            Generate = 2
+        };
+
+        enum class DifficultyChoice : int
+        {
+            Invalid = -1,
+            GoBack = 0,
+            Weak = 1,
+            Medium = 2,
+            Strong = 3
+        };
+
         std::istream& m_in;
         std::ostream& m_out;
         std::filesystem::path m_appDir;
@@ -53,5 +70,6 @@ namespace Cli
             const std::string& appName, const Safe::AppEntry& entry);
         void addAppToSafe(const std::filesystem::path& safePath, const std::string& safePassword,
             Safe::SafeContents& contents);
+        bool promptGeneratedPassword(const std::string& appName, std::string& password);
     };
 }

@@ -9,6 +9,7 @@
 #include <uxtheme.h>
 #include <utility>
 
+#include "PasswordGenerator.h"
 #include "Safe.h"
 #include "StringUtils.h"
 
@@ -56,10 +57,16 @@ namespace Gui
         ID_COPY_USERNAME = 10,
         ID_COPY_PASSWORD = 11,
         ID_THEME = 12,
+        ID_GENERATE_PASSWORD = 13,
+        ID_DIFFICULTY_WEAK = 14,
+        ID_DIFFICULTY_MEDIUM = 15,
+        ID_DIFFICULTY_STRONG = 16,
+        ID_ACCEPT_GENERATED = 17,
         ID_NAME_EDIT = 200,
         ID_USERNAME_EDIT = 201,
         ID_PASSWORD_EDIT = 202,
         ID_CONFIRM_EDIT = 203,
+        ID_GENERATED_PASSWORD_EDIT = 204,
         ID_ITEM_BASE = 1000
     };
 
@@ -533,6 +540,11 @@ namespace Gui
                 updateStrengthDisplay();
                 return 0;
             }
+            if (notificationCode == EN_CHANGE && commandId == ID_GENERATED_PASSWORD_EDIT)
+            {
+                updateGeneratedPasswordDisplay();
+                return 0;
+            }
             if (notificationCode == BN_CLICKED)
             {
                 handleCommand(commandId);
@@ -608,7 +620,8 @@ namespace Gui
 
         const int controlId = GetDlgCtrlID(control);
         if (controlId == ID_NAME_EDIT || controlId == ID_USERNAME_EDIT ||
-            controlId == ID_PASSWORD_EDIT || controlId == ID_CONFIRM_EDIT)
+            controlId == ID_PASSWORD_EDIT || controlId == ID_CONFIRM_EDIT ||
+            controlId == ID_GENERATED_PASSWORD_EDIT)
         {
             SetTextColor(deviceContext,
                 IsWindowEnabled(control) ? colors.text : colors.mutedText);
@@ -788,6 +801,7 @@ namespace Gui
             }
             else if (commandId == ID_ADD_APP)
             {
+                clearAddAppDraft();
                 m_notice.clear();
                 showScreen(Screen::AddApp);
             }
@@ -796,6 +810,28 @@ namespace Gui
             if (commandId == ID_CONFIRM)
             {
                 addApp();
+            }
+            else if (commandId == ID_GENERATE_PASSWORD)
+            {
+                openPasswordGenerator();
+            }
+            break;
+        case Screen::GeneratePassword:
+            if (commandId == ID_DIFFICULTY_WEAK)
+            {
+                generateNewPassword(Core::StrengthLevel::Weak);
+            }
+            else if (commandId == ID_DIFFICULTY_MEDIUM)
+            {
+                generateNewPassword(Core::StrengthLevel::Medium);
+            }
+            else if (commandId == ID_DIFFICULTY_STRONG)
+            {
+                generateNewPassword(Core::StrengthLevel::Strong);
+            }
+            else if (commandId == ID_ACCEPT_GENERATED)
+            {
+                acceptGeneratedPassword();
             }
             break;
         case Screen::AppEntry:
@@ -848,7 +884,13 @@ namespace Gui
             showScreen(Screen::AppList);
             break;
         case Screen::AddApp:
+            clearAddAppDraft();
             showScreen(Screen::OpenedSafe);
+            break;
+        case Screen::GeneratePassword:
+            m_restoreAddAppDraft = true;
+            m_notice.clear();
+            showScreen(Screen::AddApp);
             break;
         case Screen::MainMenu:
             break;
@@ -1110,6 +1152,7 @@ namespace Gui
             {
                 m_contents = std::move(result.contents);
                 m_notice = "Added app [" + result.appName + "] to safe [" + result.safeName + "]";
+                clearAddAppDraft();
                 showScreen(Screen::OpenedSafe);
             }
             else
@@ -1180,7 +1223,10 @@ namespace Gui
             return;
         }
 
-        const Core::PasswordStrength strength = Core::evaluatePasswordStrength(editText(ID_PASSWORD_EDIT));
+        const std::string password = m_screen == Screen::GeneratePassword
+            ? editText(ID_GENERATED_PASSWORD_EDIT)
+            : editText(ID_PASSWORD_EDIT);
+        const Core::PasswordStrength strength = Core::evaluatePasswordStrength(password);
         m_lengthLevel = strength.lengthLevel;
         m_contentLevel = strength.contentLevel;
 
@@ -1188,6 +1234,27 @@ namespace Gui
         setControlText(m_contentStrengthCtrl, formatContentStrength(strength));
         InvalidateRect(m_lengthStrengthCtrl, nullptr, TRUE);
         InvalidateRect(m_contentStrengthCtrl, nullptr, TRUE);
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::updateGeneratedPasswordDisplay()
+    {
+        const bool hasPassword = !editText(ID_GENERATED_PASSWORD_EDIT).empty();
+        if (HWND acceptButton = GetDlgItem(m_hwnd, ID_ACCEPT_GENERATED))
+        {
+            EnableWindow(acceptButton, hasPassword ? TRUE : FALSE);
+        }
+        updateStrengthDisplay();
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::clearAddAppDraft()
+    {
+        m_addAppDraftName.clear();
+        m_addAppDraftUsername.clear();
+        m_addAppDraftPassword.clear();
+        m_addAppDraftConfirmation.clear();
+        m_restoreAddAppDraft = false;
     }
 
     ////////////////////////////////////////////////////////////////////////////////
@@ -1394,6 +1461,9 @@ namespace Gui
             break;
         case Screen::AddApp:
             buildAddApp();
+            break;
+        case Screen::GeneratePassword:
+            buildGeneratePassword();
             break;
         }
 
@@ -1605,6 +1675,9 @@ namespace Gui
         addNavigation();
         addNoticeLabel();
 
+        const bool restoreDraft = m_restoreAddAppDraft;
+        m_restoreAddAppDraft = false;
+
         int y = CONTENT_TOP;
         addLabel("Enter a name for the new app:", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 22);
         m_initialFocus = addEdit(ID_NAME_EDIT, MARGIN, y + 24, 420, FIELD_HEIGHT);
@@ -1616,6 +1689,9 @@ namespace Gui
 
         addLabel("Enter a password for the new app:", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 22);
         addEdit(ID_PASSWORD_EDIT, MARGIN, y + 24, 420, FIELD_HEIGHT, true);
+        constexpr int GENERATE_BUTTON_WIDTH{200};
+        addButton("Generate new password", ID_GENERATE_PASSWORD, MARGIN + 420 + 12, y + 21,
+            GENERATE_BUTTON_WIDTH, BUTTON_HEIGHT);
         y += 56;
 
         m_lengthStrengthCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
@@ -1627,8 +1703,68 @@ namespace Gui
         addEdit(ID_CONFIRM_EDIT, MARGIN, y + 24, 420, FIELD_HEIGHT, true);
         y += 68;
 
-        addButton("Add app", ID_CONFIRM, centeredX(150), y, 150, BUTTON_HEIGHT, true);
+        const HWND confirmButton = addButton("Add app", ID_CONFIRM, centeredX(150), y, 150,
+            BUTTON_HEIGHT, true);
+        if (restoreDraft)
+        {
+            setEditText(ID_NAME_EDIT, m_addAppDraftName);
+            setEditText(ID_USERNAME_EDIT, m_addAppDraftUsername);
+            setEditText(ID_PASSWORD_EDIT, m_addAppDraftPassword);
+            setEditText(ID_CONFIRM_EDIT, m_addAppDraftConfirmation);
+            if (confirmButton != nullptr)
+            {
+                m_initialFocus = confirmButton;
+            }
+        }
         updateStrengthDisplay();
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::buildGeneratePassword()
+    {
+        addTitle("Generate a new password");
+        addNavigation();
+        addNoticeLabel();
+
+        int y = CONTENT_TOP;
+        const std::string appName = Core::trim(m_addAppDraftName);
+        const std::string instruction = appName.empty()
+            ? "Choose a difficulty for the new app password:"
+            : "Choose a difficulty for app [" + appName + "]:";
+        addLabel(instruction, MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 22);
+        y += 28;
+
+        const int buttonX = centeredX(420);
+        m_initialFocus = addButton("Weak (7 letters)", ID_DIFFICULTY_WEAK, buttonX, y, 420,
+            BUTTON_HEIGHT);
+        y += BUTTON_SPACING;
+        addButton("Medium (10 letters and numbers)", ID_DIFFICULTY_MEDIUM, buttonX, y, 420,
+            BUTTON_HEIGHT);
+        y += BUTTON_SPACING;
+        addButton("Strong (16 letters, numbers, and symbols)", ID_DIFFICULTY_STRONG, buttonX, y,
+            420, BUTTON_HEIGHT);
+        y += BUTTON_SPACING;
+
+        addLabel("Generated password (you can edit it):", MARGIN, y,
+            CLIENT_WIDTH - 2 * MARGIN, 22);
+        y += 24;
+        addEdit(ID_GENERATED_PASSWORD_EDIT, MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, FIELD_HEIGHT);
+        y += 32;
+
+        m_lengthStrengthCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
+        y += 20;
+        m_contentStrengthCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
+        y += 30;
+
+        const HWND acceptButton = addButton("Accept password", ID_ACCEPT_GENERATED,
+            centeredX(220), y, 220, BUTTON_HEIGHT, true);
+        if (acceptButton != nullptr)
+        {
+            EnableWindow(acceptButton, FALSE);
+        }
+        addLabel("Select a difficulty to generate; edit the password above if needed.",
+            MARGIN, y + 44, CLIENT_WIDTH - 2 * MARGIN, 22);
+        updateGeneratedPasswordDisplay();
     }
 
     ////////////////////////////////////////////////////////////////////////////////
@@ -1890,6 +2026,57 @@ namespace Gui
         {
             setNotice(std::string("Could not add app: ") + error.what());
         }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::openPasswordGenerator()
+    {
+        m_addAppDraftName = editText(ID_NAME_EDIT);
+        m_addAppDraftUsername = editText(ID_USERNAME_EDIT);
+        m_addAppDraftPassword = editText(ID_PASSWORD_EDIT);
+        m_addAppDraftConfirmation = editText(ID_CONFIRM_EDIT);
+        m_restoreAddAppDraft = false;
+        m_notice.clear();
+        showScreen(Screen::GeneratePassword);
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::generateNewPassword(Core::StrengthLevel difficulty)
+    {
+        std::string generated;
+        try
+        {
+            generated = Core::generatePassword(difficulty);
+        }
+        catch (const std::exception& error)
+        {
+            setNotice(std::string("Could not generate password: ") + error.what());
+            return;
+        }
+        setNotice({});
+        setEditText(ID_GENERATED_PASSWORD_EDIT, generated);
+        if (HWND edit = GetDlgItem(m_hwnd, ID_GENERATED_PASSWORD_EDIT))
+        {
+            SendMessageW(edit, EM_SETSEL, static_cast<WPARAM>(generated.size()),
+                static_cast<LPARAM>(generated.size()));
+            SetFocus(edit);
+        }
+        updateGeneratedPasswordDisplay();
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::acceptGeneratedPassword()
+    {
+        const std::string password = editText(ID_GENERATED_PASSWORD_EDIT);
+        if (password.empty())
+        {
+            return;
+        }
+        m_addAppDraftPassword = password;
+        m_addAppDraftConfirmation = password;
+        m_restoreAddAppDraft = true;
+        m_notice.clear();
+        showScreen(Screen::AddApp);
     }
 
     ////////////////////////////////////////////////////////////////////////////////
