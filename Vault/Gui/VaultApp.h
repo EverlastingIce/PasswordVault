@@ -73,10 +73,14 @@ namespace Gui
         static LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
         LRESULT handleMessage(UINT message, WPARAM wParam, LPARAM lParam);
         LRESULT handleStaticColor(HDC deviceContext, HWND control) const;
+        LRESULT handleDrawItem(const DRAWITEMSTRUCT& item) const;
         void handleCommand(int commandId);
         void handleBack();
         void handleItem(std::size_t index);
         void requestQuit();
+        void toggleTheme();
+        void updateThemeBrushes();
+        void applyTitleBarTheme();
         void handleWorkerDone();
         void handleWorkerProgress(int percent);
         void startWorker(WorkerResult::Kind kind, std::string_view busyLabel,
@@ -127,13 +131,19 @@ namespace Gui
         std::filesystem::path m_appDir;
         HWND m_hwnd{nullptr};
         HFONT m_titleFont{nullptr};
+        HBRUSH m_windowBrush{nullptr};
+        HBRUSH m_editBrush{nullptr};
+        bool m_darkMode{true};
+        bool m_keyboardNavigation{false};
         std::vector<HWND> m_controls;
+        std::vector<HWND> m_primaryButtons;
         HWND m_noticeCtrl{nullptr};
         HWND m_lengthStrengthCtrl{nullptr};
         HWND m_contentStrengthCtrl{nullptr};
         HWND m_busyLabelCtrl{nullptr};
         HWND m_busyProgressCtrl{nullptr};
         HWND m_initialFocus{nullptr};
+        HWND m_defaultButton{nullptr};
         std::thread m_worker;
         WorkerResult m_workerResult;
         bool m_busy{false};

@@ -3,8 +3,10 @@
 #include <algorithm>
 #include <commctrl.h>
 #include <cstring>
+#include <dwmapi.h>
 #include <exception>
 #include <string_view>
+#include <uxtheme.h>
 #include <utility>
 
 #include "Safe.h"
@@ -13,10 +15,10 @@
 namespace Gui
 {
     constexpr wchar_t WINDOW_CLASS_NAME[] = L"PasswordVaultGuiWindow";
-    constexpr int CLIENT_WIDTH{640};
+    constexpr int CLIENT_WIDTH{680};
     constexpr int CLIENT_HEIGHT{560};
     constexpr int MARGIN{24};
-    constexpr int TITLE_WIDTH{400};
+    constexpr int TITLE_WIDTH{380};
     constexpr int TITLE_X{(CLIENT_WIDTH - TITLE_WIDTH) / 2};
     constexpr int TITLE_Y{16};
     constexpr int TITLE_HEIGHT{34};
@@ -30,6 +32,7 @@ namespace Gui
     constexpr int FIELD_HEIGHT{26};
     constexpr int NAV_BUTTON_WIDTH{84};
     constexpr int NAV_BUTTON_HEIGHT{28};
+    constexpr int THEME_BUTTON_WIDTH{110};
     constexpr int QUIT_Y{16};
     constexpr int BACK_Y{54};
     constexpr int BUSY_LABEL_Y{CLIENT_HEIGHT - 64};
@@ -50,12 +53,84 @@ namespace Gui
     constexpr int ID_CONFIRM{9};
     constexpr int ID_COPY_USERNAME{10};
     constexpr int ID_COPY_PASSWORD{11};
+    constexpr int ID_THEME{12};
     constexpr int ID_ITEM_BASE{1000};
 
     constexpr int ID_NAME_EDIT{200};
     constexpr int ID_USERNAME_EDIT{201};
     constexpr int ID_PASSWORD_EDIT{202};
     constexpr int ID_CONFIRM_EDIT{203};
+
+    constexpr DWORD DWMWA_USE_IMMERSIVE_DARK_MODE_VALUE{20};
+    constexpr DWORD DWMWA_USE_IMMERSIVE_DARK_MODE_OLD{19};
+
+    struct ThemeColors
+    {
+        COLORREF windowBackground;
+        COLORREF editBackground;
+        COLORREF buttonBackground;
+        COLORREF buttonPressed;
+        COLORREF buttonDisabled;
+        COLORREF buttonBorder;
+        COLORREF accent;
+        COLORREF accentPressed;
+        COLORREF onAccent;
+        COLORREF text;
+        COLORREF mutedText;
+        COLORREF progressTrack;
+        COLORREF weak;
+        COLORREF medium;
+        COLORREF strong;
+    };
+
+    ////////////////////////////////////////////////////////////////////////////////
+    static ThemeColors themeColors(bool dark)
+    {
+        if (!dark)
+        {
+            return ThemeColors{
+                RGB(242, 244, 248),
+                RGB(255, 255, 255),
+                RGB(225, 230, 238),
+                RGB(204, 212, 224),
+                RGB(232, 235, 240),
+                RGB(170, 180, 194),
+                RGB(40, 108, 200),
+                RGB(32, 88, 166),
+                RGB(255, 255, 255),
+                RGB(28, 34, 42),
+                RGB(120, 130, 144),
+                RGB(215, 221, 230),
+                RGB(185, 50, 50),
+                RGB(160, 110, 0),
+                RGB(30, 130, 70)
+            };
+        }
+
+        return ThemeColors{
+            RGB(24, 27, 33),
+            RGB(18, 21, 26),
+            RGB(45, 52, 62),
+            RGB(34, 40, 49),
+            RGB(35, 39, 46),
+            RGB(55, 64, 77),
+            RGB(64, 132, 220),
+            RGB(48, 105, 180),
+            RGB(245, 248, 252),
+            RGB(230, 235, 242),
+            RGB(138, 150, 166),
+            RGB(37, 43, 52),
+            RGB(242, 115, 115),
+            RGB(235, 183, 85),
+            RGB(110, 200, 145)
+        };
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    static std::string_view themeToggleLabel(bool dark)
+    {
+        return dark ? "Light mode" : "Dark mode";
+    }
 
     ////////////////////////////////////////////////////////////////////////////////
     static std::wstring widen(std::string_view text)
@@ -104,6 +179,26 @@ namespace Gui
     {
         const std::wstring wideText = widen(text);
         SendMessageW(control, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(wideText.c_str()));
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    static std::wstring controlText(HWND control)
+    {
+        const int length = static_cast<int>(SendMessageW(control, WM_GETTEXTLENGTH, 0, 0));
+        if (length <= 0)
+        {
+            return {};
+        }
+
+        std::wstring text(static_cast<std::size_t>(length) + 1, L'\0');
+        const int copied = static_cast<int>(SendMessageW(control, WM_GETTEXT,
+            static_cast<WPARAM>(length + 1), reinterpret_cast<LPARAM>(text.data())));
+        if (copied <= 0)
+        {
+            return {};
+        }
+        text.resize(static_cast<std::size_t>(copied));
+        return text;
     }
 
     ////////////////////////////////////////////////////////////////////////////////
@@ -223,18 +318,32 @@ namespace Gui
     }
 
     ////////////////////////////////////////////////////////////////////////////////
-    static COLORREF strengthColor(Core::StrengthLevel level)
+    static COLORREF strengthColor(Core::StrengthLevel level, bool dark)
     {
+        const ThemeColors colors = themeColors(dark);
         switch (level)
         {
         case Core::StrengthLevel::Weak:
-            return RGB(192, 0, 0);
+            return colors.weak;
         case Core::StrengthLevel::Medium:
-            return RGB(180, 120, 0);
+            return colors.medium;
         case Core::StrengthLevel::Strong:
-            return RGB(0, 140, 0);
+            return colors.strong;
         }
-        return RGB(0, 0, 0);
+        return colors.text;
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    static void styleProgressBar(HWND progress, const ThemeColors& colors)
+    {
+        if (progress == nullptr)
+        {
+            return;
+        }
+
+        SetWindowTheme(progress, L"", L"");
+        SendMessageW(progress, PBM_SETBKCOLOR, 0, static_cast<LPARAM>(colors.progressTrack));
+        SendMessageW(progress, PBM_SETBARCOLOR, 0, static_cast<LPARAM>(colors.accent));
     }
 
     ////////////////////////////////////////////////////////////////////////////////
@@ -252,6 +361,7 @@ namespace Gui
         m_titleFont = CreateFontW(-22, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
             OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE,
             L"Segoe UI");
+        updateThemeBrushes();
     }
 
     ////////////////////////////////////////////////////////////////////////////////
@@ -264,6 +374,14 @@ namespace Gui
         if (m_titleFont != nullptr)
         {
             DeleteObject(m_titleFont);
+        }
+        if (m_windowBrush != nullptr)
+        {
+            DeleteObject(m_windowBrush);
+        }
+        if (m_editBrush != nullptr)
+        {
+            DeleteObject(m_editBrush);
         }
     }
 
@@ -280,7 +398,7 @@ namespace Gui
         windowClass.lpfnWndProc = windowProc;
         windowClass.hInstance = m_instance;
         windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-        windowClass.hbrBackground = reinterpret_cast<HBRUSH>(static_cast<INT_PTR>(COLOR_BTNFACE) + 1);
+        windowClass.hbrBackground = nullptr;
         windowClass.lpszClassName = WINDOW_CLASS_NAME;
 
         if (RegisterClassExW(&windowClass) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
@@ -300,6 +418,7 @@ namespace Gui
             return false;
         }
 
+        applyTitleBarTheme();
         ShowWindow(m_hwnd, showCommand);
         showScreen(Screen::MainMenu);
         UpdateWindow(m_hwnd);
@@ -312,10 +431,37 @@ namespace Gui
         MSG message{};
         while (GetMessageW(&message, nullptr, 0, 0) > 0)
         {
+            const bool keyboardTab = message.message == WM_KEYDOWN && message.wParam == VK_TAB;
+            const HWND previousFocus = keyboardTab ? GetFocus() : nullptr;
+            if (keyboardTab)
+            {
+                m_keyboardNavigation = true;
+            }
+
+            // Owner-drawn buttons cannot use BS_DEFPUSHBUTTON, so Enter is routed
+            // to the screen's default action explicitly.
+            if (message.message == WM_KEYDOWN && message.wParam == VK_RETURN &&
+                m_defaultButton != nullptr && IsWindowEnabled(m_defaultButton) != FALSE)
+            {
+                SendMessageW(m_defaultButton, BM_CLICK, 0, 0);
+                continue;
+            }
             if (IsDialogMessageW(m_hwnd, &message) == 0)
             {
                 TranslateMessage(&message);
                 DispatchMessageW(&message);
+            }
+
+            if (keyboardTab)
+            {
+                if (previousFocus != nullptr && IsWindow(previousFocus) != FALSE)
+                {
+                    InvalidateRect(previousFocus, nullptr, TRUE);
+                }
+                if (HWND focused = GetFocus())
+                {
+                    InvalidateRect(focused, nullptr, TRUE);
+                }
             }
         }
         return static_cast<int>(message.wParam);
@@ -367,8 +513,40 @@ namespace Gui
         case WM_APP_WORK_DONE:
             handleWorkerDone();
             return 0;
+        case WM_ERASEBKGND:
+        {
+            if (m_windowBrush == nullptr)
+            {
+                return 0;
+            }
+            HDC deviceContext = reinterpret_cast<HDC>(wParam);
+            RECT clientRect{};
+            GetClientRect(m_hwnd, &clientRect);
+            FillRect(deviceContext, &clientRect, m_windowBrush);
+            return 1;
+        }
         case WM_CTLCOLORSTATIC:
             return handleStaticColor(reinterpret_cast<HDC>(wParam), reinterpret_cast<HWND>(lParam));
+        case WM_CTLCOLOREDIT:
+        {
+            const ThemeColors colors = themeColors(m_darkMode);
+            HDC deviceContext = reinterpret_cast<HDC>(wParam);
+            SetTextColor(deviceContext, colors.text);
+            SetBkColor(deviceContext, colors.editBackground);
+            return reinterpret_cast<LRESULT>(m_editBrush);
+        }
+        case WM_DRAWITEM:
+            return handleDrawItem(*reinterpret_cast<const DRAWITEMSTRUCT*>(lParam));
+        case WM_PARENTNOTIFY:
+            if (LOWORD(wParam) == WM_LBUTTONDOWN || LOWORD(wParam) == WM_RBUTTONDOWN)
+            {
+                m_keyboardNavigation = false;
+                if (HWND focused = GetFocus())
+                {
+                    InvalidateRect(focused, nullptr, TRUE);
+                }
+            }
+            return DefWindowProcW(m_hwnd, message, wParam, lParam);
         case WM_CLOSE:
             if (m_busy)
             {
@@ -392,20 +570,112 @@ namespace Gui
     ////////////////////////////////////////////////////////////////////////////////
     LRESULT VaultApp::handleStaticColor(HDC deviceContext, HWND control) const
     {
+        const ThemeColors colors = themeColors(m_darkMode);
         SetBkMode(deviceContext, TRANSPARENT);
+
+        const int controlId = GetDlgCtrlID(control);
+        if (controlId == ID_NAME_EDIT || controlId == ID_USERNAME_EDIT ||
+            controlId == ID_PASSWORD_EDIT || controlId == ID_CONFIRM_EDIT)
+        {
+            SetTextColor(deviceContext,
+                IsWindowEnabled(control) ? colors.text : colors.mutedText);
+            SetBkColor(deviceContext, colors.editBackground);
+            return reinterpret_cast<LRESULT>(m_editBrush);
+        }
+
         if (control == m_lengthStrengthCtrl)
         {
-            SetTextColor(deviceContext, strengthColor(m_lengthLevel));
+            SetTextColor(deviceContext, strengthColor(m_lengthLevel, m_darkMode));
         }
         else if (control == m_contentStrengthCtrl)
         {
-            SetTextColor(deviceContext, strengthColor(m_contentLevel));
+            SetTextColor(deviceContext, strengthColor(m_contentLevel, m_darkMode));
         }
         else
         {
-            SetTextColor(deviceContext, GetSysColor(COLOR_WINDOWTEXT));
+            SetTextColor(deviceContext, colors.text);
         }
-        return reinterpret_cast<LRESULT>(GetSysColorBrush(COLOR_BTNFACE));
+        return reinterpret_cast<LRESULT>(m_windowBrush);
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    LRESULT VaultApp::handleDrawItem(const DRAWITEMSTRUCT& item) const
+    {
+        if (item.CtlType != ODT_BUTTON || item.hDC == nullptr)
+        {
+            return 0;
+        }
+
+        const ThemeColors colors = themeColors(m_darkMode);
+        const bool primary = std::find(m_primaryButtons.begin(), m_primaryButtons.end(),
+            item.hwndItem) != m_primaryButtons.end();
+        const bool disabled = (item.itemState & ODS_DISABLED) != 0;
+        const bool pressed = (item.itemState & ODS_SELECTED) != 0;
+        const bool focused = (item.itemState & ODS_FOCUS) != 0 && m_keyboardNavigation;
+
+        COLORREF fill = colors.buttonBackground;
+        COLORREF border = colors.buttonBorder;
+        COLORREF text = colors.text;
+        if (primary && !disabled)
+        {
+            fill = pressed ? colors.accentPressed : colors.accent;
+            if (focused)
+            {
+                border = m_darkMode ? colors.accentPressed : colors.onAccent;
+            }
+            else
+            {
+                border = fill;
+            }
+            text = colors.onAccent;
+        }
+        else if (disabled)
+        {
+            fill = colors.buttonDisabled;
+            text = colors.mutedText;
+        }
+        else
+        {
+            fill = pressed ? colors.buttonPressed : colors.buttonBackground;
+            border = focused ? colors.accent : colors.buttonBorder;
+        }
+
+        HDC deviceContext = item.hDC;
+        const RECT buttonRect = item.rcItem;
+        // Clear the native button backing before drawing the rounded shape so
+        // its light system background does not show at the corners.
+        if (m_windowBrush != nullptr)
+        {
+            FillRect(deviceContext, &buttonRect, m_windowBrush);
+        }
+        HBRUSH fillBrush = CreateSolidBrush(fill);
+        HPEN borderPen = CreatePen(PS_SOLID, focused ? 2 : 1, border);
+        HGDIOBJ oldBrush = SelectObject(deviceContext, fillBrush);
+        HGDIOBJ oldPen = SelectObject(deviceContext, borderPen);
+        RoundRect(deviceContext, buttonRect.left, buttonRect.top, buttonRect.right,
+            buttonRect.bottom, 10, 10);
+        SelectObject(deviceContext, oldBrush);
+        SelectObject(deviceContext, oldPen);
+        DeleteObject(fillBrush);
+        DeleteObject(borderPen);
+
+        const std::wstring label = controlText(item.hwndItem);
+        RECT textRect = buttonRect;
+        if (pressed)
+        {
+            OffsetRect(&textRect, 0, 1);
+        }
+        SetBkMode(deviceContext, TRANSPARENT);
+        SetTextColor(deviceContext, text);
+        HFONT font = reinterpret_cast<HFONT>(SendMessageW(item.hwndItem, WM_GETFONT, 0, 0));
+        HGDIOBJ oldFont = font == nullptr ? nullptr : SelectObject(deviceContext, font);
+        DrawTextW(deviceContext, label.c_str(), static_cast<int>(label.size()), &textRect,
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+        if (oldFont != nullptr)
+        {
+            SelectObject(deviceContext, oldFont);
+        }
+        return 1;
     }
 
     ////////////////////////////////////////////////////////////////////////////////
@@ -418,6 +688,11 @@ namespace Gui
         }
         if (m_busy)
         {
+            return;
+        }
+        if (commandId == ID_THEME)
+        {
+            toggleTheme();
             return;
         }
         if (commandId >= ID_ITEM_BASE)
@@ -599,6 +874,57 @@ namespace Gui
     }
 
     ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::updateThemeBrushes()
+    {
+        const ThemeColors colors = themeColors(m_darkMode);
+        HBRUSH windowBrush = CreateSolidBrush(colors.windowBackground);
+        HBRUSH editBrush = CreateSolidBrush(colors.editBackground);
+
+        if (m_windowBrush != nullptr)
+        {
+            DeleteObject(m_windowBrush);
+        }
+        if (m_editBrush != nullptr)
+        {
+            DeleteObject(m_editBrush);
+        }
+        m_windowBrush = windowBrush;
+        m_editBrush = editBrush;
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::applyTitleBarTheme()
+    {
+        if (m_hwnd == nullptr)
+        {
+            return;
+        }
+
+        const BOOL dark = m_darkMode ? TRUE : FALSE;
+        if (FAILED(DwmSetWindowAttribute(m_hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE_VALUE,
+            &dark, sizeof(dark))))
+        {
+            DwmSetWindowAttribute(m_hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE_OLD, &dark,
+                sizeof(dark));
+        }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::toggleTheme()
+    {
+        m_darkMode = !m_darkMode;
+        updateThemeBrushes();
+        applyTitleBarTheme();
+        if (HWND toggleButton = GetDlgItem(m_hwnd, ID_THEME))
+        {
+            setControlText(toggleButton, themeToggleLabel(m_darkMode));
+        }
+        styleProgressBar(m_busyProgressCtrl, themeColors(m_darkMode));
+        RedrawWindow(m_hwnd, nullptr, nullptr,
+            RDW_ERASE | RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
     void VaultApp::startWorker(WorkerResult::Kind kind, std::string_view busyLabel,
         std::function<void(WorkerResult&, const Safe::ProgressCallback&)> task)
     {
@@ -773,6 +1099,7 @@ namespace Gui
         {
             SendMessageW(m_busyProgressCtrl, PBM_SETRANGE32, 0, 100);
             SendMessageW(m_busyProgressCtrl, PBM_SETPOS, 0, 0);
+            styleProgressBar(m_busyProgressCtrl, themeColors(m_darkMode));
         }
     }
 
@@ -841,6 +1168,8 @@ namespace Gui
             }
         }
         m_controls.clear();
+        m_primaryButtons.clear();
+        m_defaultButton = nullptr;
         m_noticeCtrl = nullptr;
         m_lengthStrengthCtrl = nullptr;
         m_contentStrengthCtrl = nullptr;
@@ -865,6 +1194,9 @@ namespace Gui
     void VaultApp::addNavigation()
     {
         addButton("QUIT", ID_QUIT, MARGIN, QUIT_Y, NAV_BUTTON_WIDTH, NAV_BUTTON_HEIGHT);
+        addButton(std::string(themeToggleLabel(m_darkMode)), ID_THEME,
+            CLIENT_WIDTH - MARGIN - THEME_BUTTON_WIDTH, QUIT_Y, THEME_BUTTON_WIDTH,
+            NAV_BUTTON_HEIGHT);
         if (hasBackNavigation())
         {
             addButton("Go back", ID_BACK, MARGIN, BACK_Y, NAV_BUTTON_WIDTH, NAV_BUTTON_HEIGHT);
@@ -909,8 +1241,14 @@ namespace Gui
     HWND VaultApp::addButton(std::string_view text, int id, int x, int y, int width, int height,
         bool defaultButton)
     {
-        const DWORD style = (defaultButton ? BS_DEFPUSHBUTTON : BS_PUSHBUTTON) | WS_TABSTOP;
-        return addControl(0, L"BUTTON", text, style, x, y, width, height, id);
+        const HWND button = addControl(0, L"BUTTON", text, BS_OWNERDRAW | WS_TABSTOP,
+            x, y, width, height, id);
+        if (button != nullptr && defaultButton)
+        {
+            m_primaryButtons.push_back(button);
+            m_defaultButton = button;
+        }
+        return button;
     }
 
     ////////////////////////////////////////////////////////////////////////////////
@@ -987,6 +1325,7 @@ namespace Gui
     void VaultApp::showScreen(Screen screen)
     {
         m_screen = screen;
+        m_keyboardNavigation = false;
         clearControls();
         switch (m_screen)
         {
@@ -1040,7 +1379,7 @@ namespace Gui
 
         const int buttonX = centeredX(380);
         m_initialFocus = addButton("Start a new vault", ID_NEW_VAULT, buttonX, CONTENT_TOP + 28,
-            380, BUTTON_HEIGHT);
+            380, BUTTON_HEIGHT, true);
         addButton("Open a folder", ID_OPEN_FOLDER, buttonX, CONTENT_TOP + 28 + BUTTON_SPACING,
             380, BUTTON_HEIGHT);
     }
