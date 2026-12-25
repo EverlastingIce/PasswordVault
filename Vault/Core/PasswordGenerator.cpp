@@ -94,4 +94,20 @@ namespace Core
         shuffle(password);
         return password;
     }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    std::string passwordDifficultyLabel(StrengthLevel difficulty)
+    {
+        switch (difficulty)
+        {
+        case StrengthLevel::Weak:
+            return "Weak (" + std::to_string(WEAK_LENGTH) + " letters)";
+        case StrengthLevel::Medium:
+            return "Medium (" + std::to_string(MEDIUM_LENGTH) + " letters and numbers)";
+        case StrengthLevel::Strong:
+            return "Strong (" + std::to_string(STRONG_LENGTH) +
+                " letters, numbers, and symbols)";
+        }
+        return {};
+    }
 }

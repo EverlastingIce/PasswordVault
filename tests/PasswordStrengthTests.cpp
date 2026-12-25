@@ -8,6 +8,7 @@
 #include "PasswordGenerator.h"
 #include "PasswordStrength.h"
 #include "PasswordStrengthDisplay.h"
+#include "PasswordStrengthText.h"
 
 namespace
 {
@@ -36,6 +37,7 @@ TEST(PasswordStrengthTest, LengthUnderEightIsWeakRed)
 
     EXPECT_EQ(strength.length, 7u);
     EXPECT_EQ(strength.lengthLevel, Core::StrengthLevel::Weak);
+    EXPECT_EQ(Core::formatLengthStrength(strength), "Length: Weak (7 characters)");
     EXPECT_EQ(Cli::formatLengthStrength(strength), "Length: \x1b[31mWeak\x1b[0m (7 characters)");
 }
 
@@ -45,12 +47,14 @@ TEST(PasswordStrengthTest, LengthEightToTwelveIsMediumYellow)
         const Core::PasswordStrength strength = Core::evaluatePasswordStrength("abcdefgh");
         EXPECT_EQ(strength.length, 8u);
         EXPECT_EQ(strength.lengthLevel, Core::StrengthLevel::Medium);
+        EXPECT_EQ(Core::formatLengthStrength(strength), "Length: Medium (8 characters)");
         EXPECT_EQ(Cli::formatLengthStrength(strength), "Length: \x1b[33mMedium\x1b[0m (8 characters)");
     }
     {
         const Core::PasswordStrength strength = Core::evaluatePasswordStrength("abcdefghijkl");
         EXPECT_EQ(strength.length, 12u);
         EXPECT_EQ(strength.lengthLevel, Core::StrengthLevel::Medium);
+        EXPECT_EQ(Core::formatLengthStrength(strength), "Length: Medium (12 characters)");
         EXPECT_EQ(Cli::formatLengthStrength(strength), "Length: \x1b[33mMedium\x1b[0m (12 characters)");
     }
 }
@@ -61,6 +65,7 @@ TEST(PasswordStrengthTest, LengthAboveTwelveIsGoodGreen)
 
     EXPECT_EQ(strength.length, 13u);
     EXPECT_EQ(strength.lengthLevel, Core::StrengthLevel::Strong);
+    EXPECT_EQ(Core::formatLengthStrength(strength), "Length: Good (13 characters)");
     EXPECT_EQ(Cli::formatLengthStrength(strength), "Length: \x1b[32mGood\x1b[0m (13 characters)");
 }
 
@@ -73,6 +78,7 @@ TEST(PasswordStrengthTest, SingleCategoryIsWeakRed)
         EXPECT_FALSE(strength.hasSymbols);
         EXPECT_EQ(strength.categoryCount, 1u);
         EXPECT_EQ(strength.contentLevel, Core::StrengthLevel::Weak);
+        EXPECT_EQ(Core::formatContentStrength(strength), "Content: Weak (1/3 types: letters)");
         EXPECT_EQ(Cli::formatContentStrength(strength),
             "Content: \x1b[31mWeak\x1b[0m (1/3 types: letters)");
     }
@@ -104,6 +110,8 @@ TEST(PasswordStrengthTest, TwoCategoriesIsMediumYellow)
         const Core::PasswordStrength strength = Core::evaluatePasswordStrength("abcd1234");
         EXPECT_EQ(strength.categoryCount, 2u);
         EXPECT_EQ(strength.contentLevel, Core::StrengthLevel::Medium);
+        EXPECT_EQ(Core::formatContentStrength(strength),
+            "Content: Medium (2/3 types: letters, numbers)");
         EXPECT_EQ(Cli::formatContentStrength(strength),
             "Content: \x1b[33mMedium\x1b[0m (2/3 types: letters, numbers)");
     }
@@ -129,6 +137,8 @@ TEST(PasswordStrengthTest, AllThreeCategoriesIsStrongGreen)
 
     EXPECT_EQ(strength.categoryCount, 3u);
     EXPECT_EQ(strength.contentLevel, Core::StrengthLevel::Strong);
+    EXPECT_EQ(Core::formatContentStrength(strength),
+        "Content: Strong (3/3 types: letters, numbers, symbols)");
     EXPECT_EQ(Cli::formatContentStrength(strength),
         "Content: \x1b[32mStrong\x1b[0m (3/3 types: letters, numbers, symbols)");
 }
@@ -137,6 +147,7 @@ TEST(PasswordStrengthTest, EmptyPasswordFormatsCategoriesAsNone)
 {
     const Core::PasswordStrength strength = Core::evaluatePasswordStrength("");
 
+    EXPECT_EQ(Core::formatContentStrength(strength), "Content: Weak (0/3 types: none)");
     EXPECT_EQ(Cli::formatContentStrength(strength),
         "Content: \x1b[31mWeak\x1b[0m (0/3 types: none)");
 }
@@ -150,6 +161,16 @@ TEST(PasswordStrengthTest, LengthAndContentAreScoredIndependently)
     const Core::PasswordStrength shortButAllCategories = Core::evaluatePasswordStrength("a1!");
     EXPECT_EQ(shortButAllCategories.lengthLevel, Core::StrengthLevel::Weak);
     EXPECT_EQ(shortButAllCategories.contentLevel, Core::StrengthLevel::Strong);
+}
+
+TEST(PasswordGeneratorTest, DifficultyLabelsDescribeGenerationRules)
+{
+    EXPECT_EQ(Core::passwordDifficultyLabel(Core::StrengthLevel::Weak),
+        "Weak (7 letters)");
+    EXPECT_EQ(Core::passwordDifficultyLabel(Core::StrengthLevel::Medium),
+        "Medium (10 letters and numbers)");
+    EXPECT_EQ(Core::passwordDifficultyLabel(Core::StrengthLevel::Strong),
+        "Strong (16 letters, numbers, and symbols)");
 }
 
 TEST(PasswordGeneratorTest, WeakGeneratesLettersOnlyWithWeakStrength)

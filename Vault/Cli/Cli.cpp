@@ -829,9 +829,9 @@ namespace Cli
         {
             m_out << "\nGenerate a new password for app [" << appName << "]:\n";
             m_out << "  0. Go back\n";
-            m_out << "  1. Weak (7 letters)\n";
-            m_out << "  2. Medium (10 letters and numbers)\n";
-            m_out << "  3. Strong (16 letters, numbers, and symbols)\n";
+            m_out << "  1. " << Core::passwordDifficultyLabel(Core::StrengthLevel::Weak) << "\n";
+            m_out << "  2. " << Core::passwordDifficultyLabel(Core::StrengthLevel::Medium) << "\n";
+            m_out << "  3. " << Core::passwordDifficultyLabel(Core::StrengthLevel::Strong) << "\n";
             m_out << "Choose a difficulty: ";
 
             int rawChoice = static_cast<int>(DifficultyChoice::Invalid);

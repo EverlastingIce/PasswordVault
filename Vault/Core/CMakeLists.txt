@@ -1,4 +1,4 @@
-add_library(Core PasswordGenerator.cpp PasswordStrength.cpp SecureRandom.cpp StringUtils.cpp)
+add_library(Core PasswordGenerator.cpp PasswordStrength.cpp PasswordStrengthText.cpp SecureRandom.cpp StringUtils.cpp)
 target_include_directories(Core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 if(WIN32)
     target_link_libraries(Core PRIVATE bcrypt)

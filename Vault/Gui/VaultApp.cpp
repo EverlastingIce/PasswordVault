@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "PasswordGenerator.h"
+#include "PasswordStrengthText.h"
 #include "Safe.h"
 #include "StringUtils.h"
 
@@ -335,69 +336,6 @@ namespace Gui
     static std::string fileNameText(const std::filesystem::path& path)
     {
         return pathText(path.filename());
-    }
-
-    ////////////////////////////////////////////////////////////////////////////////
-    static std::string_view levelLabel(Core::StrengthLevel level)
-    {
-        switch (level)
-        {
-        case Core::StrengthLevel::Weak:
-            return "Weak";
-        case Core::StrengthLevel::Medium:
-            return "Medium";
-        case Core::StrengthLevel::Strong:
-            return "Strong";
-        }
-        return {};
-    }
-
-    ////////////////////////////////////////////////////////////////////////////////
-    static std::string formatLengthStrength(const Core::PasswordStrength& strength)
-    {
-        std::string label(levelLabel(strength.lengthLevel));
-        if (strength.lengthLevel == Core::StrengthLevel::Strong)
-        {
-            label = "Good";
-        }
-
-        return "Length: " + label + " (" + std::to_string(strength.length) +
-            (strength.length == 1 ? " character)" : " characters)");
-    }
-
-    ////////////////////////////////////////////////////////////////////////////////
-    static std::string formatContentStrength(const Core::PasswordStrength& strength)
-    {
-        std::vector<std::string_view> categories;
-        if (strength.hasLetters)
-        {
-            categories.push_back("letters");
-        }
-        if (strength.hasNumbers)
-        {
-            categories.push_back("numbers");
-        }
-        if (strength.hasSymbols)
-        {
-            categories.push_back("symbols");
-        }
-
-        std::string list;
-        for (std::size_t index = 0; index < categories.size(); ++index)
-        {
-            if (index != 0)
-            {
-                list += ", ";
-            }
-            list += categories[index];
-        }
-        if (list.empty())
-        {
-            list = "none";
-        }
-
-        return "Content: " + std::string(levelLabel(strength.contentLevel)) + " (" +
-            std::to_string(categories.size()) + "/3 types: " + list + ")";
     }
 
     ////////////////////////////////////////////////////////////////////////////////
@@ -1280,8 +1218,8 @@ namespace Gui
         m_lengthLevel = strength.lengthLevel;
         m_contentLevel = strength.contentLevel;
 
-        setControlText(m_lengthStrengthCtrl, formatLengthStrength(strength));
-        setControlText(m_contentStrengthCtrl, formatContentStrength(strength));
+        setControlText(m_lengthStrengthCtrl, Core::formatLengthStrength(strength));
+        setControlText(m_contentStrengthCtrl, Core::formatContentStrength(strength));
         InvalidateRect(m_lengthStrengthCtrl, nullptr, TRUE);
         InvalidateRect(m_contentStrengthCtrl, nullptr, TRUE);
     }
@@ -1806,14 +1744,14 @@ namespace Gui
         y += 28;
 
         const int buttonX = centeredX(420);
-        m_initialFocus = addButton("Weak (7 letters)", ID_DIFFICULTY_WEAK, buttonX, y, 420,
-            BUTTON_HEIGHT);
+        m_initialFocus = addButton(Core::passwordDifficultyLabel(Core::StrengthLevel::Weak),
+            ID_DIFFICULTY_WEAK, buttonX, y, 420, BUTTON_HEIGHT);
         y += BUTTON_SPACING;
-        addButton("Medium (10 letters and numbers)", ID_DIFFICULTY_MEDIUM, buttonX, y, 420,
-            BUTTON_HEIGHT);
+        addButton(Core::passwordDifficultyLabel(Core::StrengthLevel::Medium),
+            ID_DIFFICULTY_MEDIUM, buttonX, y, 420, BUTTON_HEIGHT);
         y += BUTTON_SPACING;
-        addButton("Strong (16 letters, numbers, and symbols)", ID_DIFFICULTY_STRONG, buttonX, y,
-            420, BUTTON_HEIGHT);
+        addButton(Core::passwordDifficultyLabel(Core::StrengthLevel::Strong),
+            ID_DIFFICULTY_STRONG, buttonX, y, 420, BUTTON_HEIGHT);
         y += BUTTON_SPACING;
 
         addLabel("Generated password (you can edit it):", MARGIN, y,
