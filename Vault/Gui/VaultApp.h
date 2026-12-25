@@ -47,7 +47,14 @@ namespace Gui
             AppList,
             AppEntry,
             AddApp,
+            EditApp,
             GeneratePassword
+        };
+
+        enum class AppFormMode
+        {
+            Add,
+            Edit
         };
 
         struct WorkerResult
@@ -56,7 +63,8 @@ namespace Gui
             {
                 CreateSafe,
                 OpenSafe,
-                AddApp
+                AddApp,
+                UpdateApp
             };
 
             Kind kind{Kind::CreateSafe};
@@ -90,7 +98,7 @@ namespace Gui
         void setInteractiveControlsEnabled(bool enabled);
         void updateStrengthDisplay();
         void updateGeneratedPasswordDisplay();
-        void clearAddAppDraft();
+        void clearAppDraft();
 
         void clearControls();
         bool hasBackNavigation() const;
@@ -120,6 +128,8 @@ namespace Gui
         void buildAppList();
         void buildAppEntry();
         void buildAddApp();
+        void buildEditApp();
+        void buildAppForm(bool editing);
         void buildGeneratePassword();
 
         void openFolderList();
@@ -129,6 +139,8 @@ namespace Gui
         void openSafe();
         void openAppList();
         void addApp();
+        void openEditApp();
+        void updateApp();
         void openPasswordGenerator();
         void generateNewPassword(Core::StrengthLevel difficulty);
         void acceptGeneratedPassword();
@@ -169,11 +181,12 @@ namespace Gui
         std::vector<std::filesystem::path> m_safes;
         std::vector<std::string> m_appNames;
         std::string m_currentAppName;
-        std::string m_addAppDraftName;
-        std::string m_addAppDraftUsername;
-        std::string m_addAppDraftPassword;
-        std::string m_addAppDraftConfirmation;
-        std::string m_addAppDraftAdditionalInformation;
-        bool m_restoreAddAppDraft{false};
+        AppFormMode m_appFormMode{AppFormMode::Add};
+        std::string m_appDraftName;
+        std::string m_appDraftUsername;
+        std::string m_appDraftPassword;
+        std::string m_appDraftConfirmation;
+        std::string m_appDraftAdditionalInformation;
+        bool m_restoreAppDraft{false};
     };
 }

@@ -57,6 +57,7 @@ namespace Gui
         ID_DIFFICULTY_MEDIUM = 15,
         ID_DIFFICULTY_STRONG = 16,
         ID_ACCEPT_GENERATED = 17,
+        ID_EDIT_APP = 18,
         ID_NAME_EDIT = 200,
         ID_USERNAME_EDIT = 201,
         ID_PASSWORD_EDIT = 202,

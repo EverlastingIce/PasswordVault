@@ -650,6 +650,22 @@ namespace Safe
     }
 
     ////////////////////////////////////////////////////////////////////////////////
+    SafeContents SafeFile::updateApp(const std::filesystem::path& filePath,
+        const SafeContents& contents, const std::string& appName, const AppEntry& entry,
+        const std::string& password, const ProgressCallback& progress)
+    {
+        SafeContents updated = contents;
+        const auto iterator = updated.apps.find(appName);
+        if (iterator == updated.apps.end())
+        {
+            throw std::invalid_argument("App [" + appName + "] does not exist in the safe.");
+        }
+        iterator->second = entry;
+        save(filePath, updated, password, progress);
+        return updated;
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
     std::string SafeFile::encryptToJson(const SafeContents& contents, const std::string& password,
         const ProgressCallback& progress)
     {

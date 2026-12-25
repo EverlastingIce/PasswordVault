@@ -51,6 +51,11 @@ namespace Safe
                                                  const SafeContents &contents, const std::string &appName, const AppEntry &entry,
                                                  const std::string &password, const ProgressCallback &progress = {});
 
+        [[nodiscard]] static SafeContents updateApp(const std::filesystem::path &filePath,
+                                                    const SafeContents &contents, const std::string &appName,
+                                                    const AppEntry &entry, const std::string &password,
+                                                    const ProgressCallback &progress = {});
+
         // Uses Argon2id for the key and XChaCha20-Poly1305 for the payload, with the
         // header authenticated as additional data. Throws std::invalid_argument for
         // an empty password and std::runtime_error on failure.

@@ -40,14 +40,14 @@ namespace Gui
     }
 
     ////////////////////////////////////////////////////////////////////////////////
-    void VaultApp::clearAddAppDraft()
+    void VaultApp::clearAppDraft()
     {
-        m_addAppDraftName.clear();
-        m_addAppDraftUsername.clear();
-        m_addAppDraftPassword.clear();
-        m_addAppDraftConfirmation.clear();
-        m_addAppDraftAdditionalInformation.clear();
-        m_restoreAddAppDraft = false;
+        m_appDraftName.clear();
+        m_appDraftUsername.clear();
+        m_appDraftPassword.clear();
+        m_appDraftConfirmation.clear();
+        m_appDraftAdditionalInformation.clear();
+        m_restoreAppDraft = false;
     }
 
     ////////////////////////////////////////////////////////////////////////////////
@@ -240,6 +240,9 @@ namespace Gui
             break;
         case Screen::AddApp:
             buildAddApp();
+            break;
+        case Screen::EditApp:
+            buildEditApp();
             break;
         case Screen::GeneratePassword:
             buildGeneratePassword();

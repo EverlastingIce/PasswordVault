@@ -320,14 +320,92 @@ namespace Gui
     }
 
     ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::openEditApp()
+    {
+        m_appFormMode = AppFormMode::Edit;
+        clearAppDraft();
+        m_notice.clear();
+        showScreen(Screen::EditApp);
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::updateApp()
+    {
+        const std::string safeName = fileNameText(m_currentSafePath);
+        const std::string appName = m_currentAppName;
+        const auto iterator = m_contents.apps.find(appName);
+        if (iterator == m_contents.apps.end())
+        {
+            setNotice("App [" + appName + "] does not exist in safe [" + safeName + "]");
+            return;
+        }
+
+        const std::string username = Core::trim(editText(ID_USERNAME_EDIT));
+        if (username.empty())
+        {
+            setNotice("Username cannot be empty.");
+            return;
+        }
+
+        const std::string password = editText(ID_PASSWORD_EDIT);
+        if (password.empty())
+        {
+            setNotice("Password cannot be empty.");
+            return;
+        }
+
+        const std::string confirmation = editText(ID_CONFIRM_EDIT);
+        if (password != confirmation)
+        {
+            if (promptPasswordRetry(m_hwnd))
+            {
+                setEditText(ID_PASSWORD_EDIT, {});
+                setEditText(ID_CONFIRM_EDIT, {});
+                updateStrengthDisplay();
+                if (HWND passwordEdit = GetDlgItem(m_hwnd, ID_PASSWORD_EDIT))
+                {
+                    SetFocus(passwordEdit);
+                }
+                return;
+            }
+
+            m_notice = "Passwords do not match. App [" + appName +
+                "] was not updated in safe [" + safeName + "].";
+            showScreen(Screen::AppEntry);
+            return;
+        }
+
+        const std::string additionalInformation = Core::trim(editText(ID_ADDITIONAL_INFO_EDIT));
+        const Safe::AppEntry entry{username, password, additionalInformation};
+
+        try
+        {
+            startWorker(WorkerResult::Kind::UpdateApp, "Encrypting safe",
+                [safePath = m_currentSafePath, safeName, appName, entry,
+                    contents = m_contents, safePassword = m_safePassword](
+                    WorkerResult& result, const Safe::ProgressCallback& progress)
+                {
+                    result.safeName = safeName;
+                    result.appName = appName;
+                    result.contents = Safe::SafeFile::updateApp(safePath, contents, appName, entry,
+                        safePassword, progress);
+                });
+        }
+        catch (const std::exception& error)
+        {
+            setNotice(std::string("Could not update app: ") + error.what());
+        }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
     void VaultApp::openPasswordGenerator()
     {
-        m_addAppDraftName = editText(ID_NAME_EDIT);
-        m_addAppDraftUsername = editText(ID_USERNAME_EDIT);
-        m_addAppDraftPassword = editText(ID_PASSWORD_EDIT);
-        m_addAppDraftConfirmation = editText(ID_CONFIRM_EDIT);
-        m_addAppDraftAdditionalInformation = editText(ID_ADDITIONAL_INFO_EDIT);
-        m_restoreAddAppDraft = false;
+        m_appDraftName = editText(ID_NAME_EDIT);
+        m_appDraftUsername = editText(ID_USERNAME_EDIT);
+        m_appDraftPassword = editText(ID_PASSWORD_EDIT);
+        m_appDraftConfirmation = editText(ID_CONFIRM_EDIT);
+        m_appDraftAdditionalInformation = editText(ID_ADDITIONAL_INFO_EDIT);
+        m_restoreAppDraft = false;
         m_notice.clear();
         showScreen(Screen::GeneratePassword);
     }
@@ -364,11 +442,11 @@ namespace Gui
         {
             return;
         }
-        m_addAppDraftPassword = password;
-        m_addAppDraftConfirmation = password;
-        m_restoreAddAppDraft = true;
+        m_appDraftPassword = password;
+        m_appDraftConfirmation = password;
+        m_restoreAppDraft = true;
         m_notice.clear();
-        showScreen(Screen::AddApp);
+        showScreen(m_appFormMode == AppFormMode::Edit ? Screen::EditApp : Screen::AddApp);
     }
 
     ////////////////////////////////////////////////////////////////////////////////

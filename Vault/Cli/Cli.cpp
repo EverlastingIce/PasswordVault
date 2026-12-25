@@ -534,7 +534,7 @@ namespace Cli
             case 0:
                 return;
             case 1:
-                showAppList(vaultPath, safePath, contents);
+                showAppList(vaultPath, safePath, safePassword, contents);
                 break;
             case 2:
                 addAppToSafe(safePath, safePassword, contents);
@@ -548,7 +548,7 @@ namespace Cli
 
     ////////////////////////////////////////////////////////////////////////////////
     void Cli::showAppList(const std::filesystem::path& vaultPath, const std::filesystem::path& safePath,
-        const Safe::SafeContents& contents)
+        const std::string& safePassword, Safe::SafeContents& contents)
     {
         const std::string safeName = safePath.filename().string();
         const std::string listTitle = "Folder: " + vaultPath.filename().string() +
@@ -593,19 +593,26 @@ namespace Cli
             }
 
             const std::string& appName = appNames[static_cast<std::size_t>(choice - 1)];
-            showAppEntry(vaultPath, safePath, appName, contents.apps.at(appName));
+            showAppEntry(vaultPath, safePath, safePassword, contents, appName);
         }
     }
 
     ////////////////////////////////////////////////////////////////////////////////
     void Cli::showAppEntry(const std::filesystem::path& vaultPath, const std::filesystem::path& safePath,
-        const std::string& appName, const Safe::AppEntry& entry)
+        const std::string& safePassword, Safe::SafeContents& contents, const std::string& appName)
     {
         const std::string title = "Folder: " + vaultPath.filename().string() +
             " > Safe: " + safePath.filename().string() + " > App: " + appName;
 
         while (!m_endOfInput)
         {
+            const auto iterator = contents.apps.find(appName);
+            if (iterator == contents.apps.end())
+            {
+                return;
+            }
+            const Safe::AppEntry& entry = iterator->second;
+
             clearScreen();
             drawTitle(title);
             drawNotice();
@@ -615,6 +622,7 @@ namespace Cli
             m_out << "Password: " << entry.password << "\n";
             m_out << "Additional information: " << entry.additionalInformation << "\n\n";
             m_out << "0. Go back\n";
+            m_out << "1. Edit app\n";
             m_out << "Choose an option: ";
 
             int choice = -1;
@@ -626,6 +634,11 @@ namespace Cli
             if (status == InputStatus::Ok && choice == 0)
             {
                 return;
+            }
+            if (status == InputStatus::Ok && choice == 1)
+            {
+                editAppInSafe(safePath, safePassword, contents, appName);
+                continue;
             }
 
             m_notice = "Invalid option. Please choose a number from the menu.";
@@ -713,69 +726,11 @@ namespace Cli
                 }
                 break;
             case PasswordChoice::Manual:
-                for (;;)
+                if (!promptNewAppPassword(appName, safeName, false, appPassword))
                 {
-                    std::string entry;
-                    if (!promptPassword("Enter a password for app [" + appName + "]: ", entry))
-                    {
-                        if (!m_endOfInput)
-                        {
-                            m_notice = "Password entry cancelled.";
-                        }
-                        return;
-                    }
-                    if (entry.empty())
-                    {
-                        m_notice = "Password cannot be empty.";
-                        return;
-                    }
-
-                    std::string confirmation;
-                    if (!promptPassword("Confirm the password for app [" + appName + "]: ", confirmation, false))
-                    {
-                        if (!m_endOfInput)
-                        {
-                            m_notice = "Password entry cancelled.";
-                        }
-                        return;
-                    }
-
-                    if (entry == confirmation)
-                    {
-                        appPassword = std::move(entry);
-                        passwordReady = true;
-                        break;
-                    }
-
-                    m_out << "\nPasswords do not match.\n";
-                    for (;;)
-                    {
-                        m_out << "Do you want to retry entering the password? (y/n): ";
-                        m_out.flush();
-
-                        std::string answer;
-                        if (!std::getline(m_in, answer))
-                        {
-                            m_endOfInput = true;
-                            return;
-                        }
-
-                        answer = normalizedAnswer(answer);
-
-                        if (answer == "y" || answer == "yes")
-                        {
-                            break;
-                        }
-                        if (answer == "n" || answer == "no" || answer.empty())
-                        {
-                            m_notice = "Passwords do not match. App [" + appName +
-                                "] was not added to safe [" + safeName + "].";
-                            return;
-                        }
-
-                        m_out << "Please answer yes or no.\n";
-                    }
+                    return;
                 }
+                passwordReady = true;
                 break;
             case PasswordChoice::Invalid:
                 break;
@@ -813,6 +768,237 @@ namespace Cli
         catch (const std::exception& error)
         {
             m_notice = std::string("Could not add app: ") + error.what();
+        }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    bool Cli::promptNewAppPassword(const std::string& appName, const std::string& safeName,
+        bool editing, std::string& password)
+    {
+        const std::string entryPrompt = editing
+            ? "Enter a new password for app [" + appName + "]: "
+            : "Enter a password for app [" + appName + "]: ";
+        const std::string confirmationPrompt = editing
+            ? "Confirm the new password for app [" + appName + "]: "
+            : "Confirm the password for app [" + appName + "]: ";
+
+        for (;;)
+        {
+            std::string entry;
+            if (!promptPassword(entryPrompt, entry))
+            {
+                if (!m_endOfInput)
+                {
+                    m_notice = "Password entry cancelled.";
+                }
+                return false;
+            }
+            if (entry.empty())
+            {
+                m_notice = "Password cannot be empty.";
+                return false;
+            }
+
+            std::string confirmation;
+            if (!promptPassword(confirmationPrompt, confirmation, false))
+            {
+                if (!m_endOfInput)
+                {
+                    m_notice = "Password entry cancelled.";
+                }
+                return false;
+            }
+
+            if (entry == confirmation)
+            {
+                password = std::move(entry);
+                return true;
+            }
+
+            m_out << "\nPasswords do not match.\n";
+            for (;;)
+            {
+                m_out << "Do you want to retry entering the password? (y/n): ";
+                m_out.flush();
+
+                std::string answer;
+                if (!std::getline(m_in, answer))
+                {
+                    m_endOfInput = true;
+                    return false;
+                }
+
+                answer = normalizedAnswer(answer);
+
+                if (answer == "y" || answer == "yes")
+                {
+                    break;
+                }
+                if (answer == "n" || answer == "no" || answer.empty())
+                {
+                    m_notice = "Passwords do not match. App [" + appName + "] was not " +
+                        std::string(editing ? "updated in safe [" : "added to safe [") + safeName + "].";
+                    return false;
+                }
+
+                m_out << "Please answer yes or no.\n";
+            }
+        }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void Cli::editAppInSafe(const std::filesystem::path& safePath, const std::string& safePassword,
+        Safe::SafeContents& contents, const std::string& appName)
+    {
+        const std::string safeName = safePath.filename().string();
+        const auto iterator = contents.apps.find(appName);
+        if (iterator == contents.apps.end())
+        {
+            m_notice = "App [" + appName + "] does not exist in safe [" + safeName + "]";
+            return;
+        }
+        const Safe::AppEntry currentEntry = iterator->second;
+
+        m_out << "\nEdit app [" << appName << "] (the app name cannot be changed)\n";
+        m_out << "Current username: " << currentEntry.username << "\n";
+        m_out << "Enter the new username for app [" << appName << "] (leave empty to keep current): ";
+        m_out.flush();
+
+        std::string usernameLine;
+        if (!std::getline(m_in, usernameLine))
+        {
+            m_endOfInput = true;
+            return;
+        }
+        std::string username = Core::trim(usernameLine);
+        if (username.empty())
+        {
+            username = currentEntry.username;
+        }
+        if (username.empty())
+        {
+            m_notice = "Username cannot be empty.";
+            return;
+        }
+
+        std::string appPassword;
+        for (;;)
+        {
+            m_out << "\nSet the password for app [" << appName << "]:\n";
+            m_out << "  0. Go back\n";
+            m_out << "  1. Keep the current password\n";
+            m_out << "  2. Enter a new password\n";
+            m_out << "  3. Generate a new password\n";
+            m_out << "Choose an option: ";
+
+            int rawPasswordChoice = static_cast<int>(EditPasswordChoice::Invalid);
+            const InputStatus status = readNumber(rawPasswordChoice);
+            if (status == InputStatus::EndOfInput)
+            {
+                return;
+            }
+            if (status == InputStatus::Invalid ||
+                rawPasswordChoice < static_cast<int>(EditPasswordChoice::GoBack) ||
+                rawPasswordChoice > static_cast<int>(EditPasswordChoice::Generate))
+            {
+                m_out << "Invalid option. Please choose a number from the menu.\n";
+                continue;
+            }
+
+            bool passwordReady = false;
+            switch (static_cast<EditPasswordChoice>(rawPasswordChoice))
+            {
+            case EditPasswordChoice::GoBack:
+                return;
+            case EditPasswordChoice::Keep:
+                appPassword = currentEntry.password;
+                passwordReady = true;
+                break;
+            case EditPasswordChoice::Manual:
+                if (!promptNewAppPassword(appName, safeName, true, appPassword))
+                {
+                    return;
+                }
+                passwordReady = true;
+                break;
+            case EditPasswordChoice::Generate:
+                passwordReady = promptGeneratedPassword(appName, appPassword);
+                if (!passwordReady && m_endOfInput)
+                {
+                    return;
+                }
+                break;
+            case EditPasswordChoice::Invalid:
+                break;
+            }
+
+            if (passwordReady)
+            {
+                break;
+            }
+        }
+
+        std::string additionalInformation = currentEntry.additionalInformation;
+        bool changeAdditionalInformation = true;
+        if (!currentEntry.additionalInformation.empty())
+        {
+            m_out << "\nCurrent additional information: " << currentEntry.additionalInformation << "\n";
+            for (;;)
+            {
+                m_out << "Keep the current additional information? (y/n): ";
+                m_out.flush();
+
+                std::string answer;
+                if (!std::getline(m_in, answer))
+                {
+                    m_endOfInput = true;
+                    return;
+                }
+
+                answer = normalizedAnswer(answer);
+                if (answer.empty() || answer == "y" || answer == "yes")
+                {
+                    changeAdditionalInformation = false;
+                    break;
+                }
+                if (answer == "n" || answer == "no")
+                {
+                    break;
+                }
+
+                m_out << "Please answer yes or no.\n";
+            }
+        }
+
+        if (changeAdditionalInformation)
+        {
+            m_out << "Enter additional information for app [" << appName << "]: ";
+            m_out.flush();
+
+            std::string line;
+            if (!std::getline(m_in, line))
+            {
+                m_endOfInput = true;
+                return;
+            }
+            additionalInformation = Core::trim(line);
+        }
+
+        try
+        {
+            Safe::SafeContents updated;
+            {
+                ProgressBar progress(m_out, "Encrypting safe");
+                updated = Safe::SafeFile::updateApp(safePath, contents, appName,
+                    Safe::AppEntry{username, appPassword, additionalInformation}, safePassword,
+                    [&progress](int percent) { progress.update(percent); });
+            }
+            contents = std::move(updated);
+            m_notice = "Updated app [" + appName + "] in safe [" + safeName + "]";
+        }
+        catch (const std::exception& error)
+        {
+            m_notice = std::string("Could not update app: ") + error.what();
         }
     }
 

@@ -165,12 +165,25 @@ namespace Gui
             {
                 m_contents = std::move(result.contents);
                 m_notice = "Added app [" + result.appName + "] to safe [" + result.safeName + "]";
-                clearAddAppDraft();
+                clearAppDraft();
                 showScreen(Screen::OpenedSafe);
             }
             else
             {
                 setNotice("Could not add app: " + result.errorMessage);
+            }
+            break;
+        case WorkerResult::Kind::UpdateApp:
+            if (result.succeeded)
+            {
+                m_contents = std::move(result.contents);
+                m_notice = "Updated app [" + result.appName + "] in safe [" + result.safeName + "]";
+                clearAppDraft();
+                showScreen(Screen::AppEntry);
+            }
+            else
+            {
+                setNotice("Could not update app: " + result.errorMessage);
             }
             break;
         }

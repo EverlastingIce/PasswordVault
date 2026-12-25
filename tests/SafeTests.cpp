@@ -568,6 +568,43 @@ TEST_F(SafeTest, AddAppSavesUpdatedContentsAndLeavesInputUnchanged)
     EXPECT_EQ(loaded, updated);
 }
 
+TEST_F(SafeTest, UpdateAppSavesChangesAndLeavesNameAndInputUnchanged)
+{
+    const fs::path filePath = m_appDir / "update-app.vt";
+    Safe::SafeContents original = Safe::SafeFile::create();
+    original.apps["GitHub"] = {"alice", "hunter2", "Primary work account"};
+    original.apps["Steam"] = {"bob", "s3cret", "Gaming account"};
+    Safe::SafeFile::save(filePath, original, "master-pass");
+
+    std::vector<int> progress;
+    const Safe::SafeContents updated = Safe::SafeFile::updateApp(filePath, original, "GitHub",
+        Safe::AppEntry{"alice-new", "new-pass", "Updated account"}, "master-pass",
+        [&progress](int percent) { progress.push_back(percent); });
+
+    EXPECT_EQ(original.apps.at("GitHub"), (Safe::AppEntry{"alice", "hunter2", "Primary work account"}));
+    ASSERT_EQ(updated.apps.size(), 2u);
+    ASSERT_TRUE(updated.apps.contains("GitHub"));
+    EXPECT_EQ(updated.apps.at("GitHub"), (Safe::AppEntry{"alice-new", "new-pass", "Updated account"}));
+    EXPECT_EQ(updated.apps.at("Steam"), (Safe::AppEntry{"bob", "s3cret", "Gaming account"}));
+    ASSERT_FALSE(progress.empty());
+    EXPECT_EQ(progress.back(), 100);
+
+    const Safe::SafeContents loaded = Safe::SafeFile::load(filePath, "master-pass");
+    EXPECT_EQ(loaded, updated);
+}
+
+TEST_F(SafeTest, UpdateAppRejectsMissingApp)
+{
+    const fs::path filePath = m_appDir / "missing-update.vt";
+    Safe::SafeContents original = Safe::SafeFile::create();
+    original.apps["GitHub"] = {"alice", "hunter2", "Primary work account"};
+
+    EXPECT_THROW((void)Safe::SafeFile::updateApp(filePath, original, "Steam",
+        Safe::AppEntry{"bob", "s3cret", "Gaming account"}, "master-pass"), std::invalid_argument);
+    EXPECT_EQ(original.apps.size(), 1u);
+    EXPECT_FALSE(fs::exists(filePath));
+}
+
 TEST_F(SafeTest, SafeFileSaveAndLoadRoundTrip)
 {
     const fs::path filePath = m_appDir / "roundtrip.vt";

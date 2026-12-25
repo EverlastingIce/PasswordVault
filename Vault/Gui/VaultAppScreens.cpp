@@ -210,31 +210,83 @@ namespace Gui
         addLabel("Additional information:", MARGIN, CONTENT_TOP + 140,
             CLIENT_WIDTH - 2 * MARGIN, 22);
         addMultilineEdit(ID_ADDITIONAL_INFO_EDIT, MARGIN, CONTENT_TOP + 164,
-            CLIENT_WIDTH - 2 * MARGIN, 150, true);
+            CLIENT_WIDTH - 2 * MARGIN, 130, true);
         setEditText(ID_ADDITIONAL_INFO_EDIT, additionalInformation);
+        addButton("Edit app", ID_EDIT_APP, centeredX(150), CONTENT_TOP + 304, 150,
+            BUTTON_HEIGHT);
     }
 
     ////////////////////////////////////////////////////////////////////////////////
     void VaultApp::buildAddApp()
     {
+        buildAppForm(false);
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::buildEditApp()
+    {
+        buildAppForm(true);
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::buildAppForm(bool editing)
+    {
+        const std::string formTitle = editing ? " > Edit app: " + m_currentAppName : " > Add a new app";
         addTitle("Folder: " + fileNameText(m_currentFolder) + " > Safe: " +
-            fileNameText(m_currentSafePath) + " > Add a new app");
+            fileNameText(m_currentSafePath) + formTitle);
         addNavigation();
         addNoticeLabel();
 
-        const bool restoreDraft = m_restoreAddAppDraft;
-        m_restoreAddAppDraft = false;
+        const bool restoreDraft = m_restoreAppDraft;
+        m_restoreAppDraft = false;
+
+        const Safe::AppEntry* currentEntry = nullptr;
+        if (editing)
+        {
+            const auto iterator = m_contents.apps.find(m_currentAppName);
+            if (iterator != m_contents.apps.end())
+            {
+                currentEntry = &iterator->second;
+            }
+        }
+        const std::string currentUsername = currentEntry == nullptr ? std::string{} : currentEntry->username;
+        const std::string currentPassword = currentEntry == nullptr ? std::string{} : currentEntry->password;
+        const std::string currentAdditionalInformation =
+            currentEntry == nullptr ? std::string{} : currentEntry->additionalInformation;
 
         int y = CONTENT_TOP;
-        addLabel("Enter a name for the new app:", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
-        m_initialFocus = addEdit(ID_NAME_EDIT, MARGIN, y + 20, 420, 24);
+        if (editing)
+        {
+            addLabel("App name (cannot be changed):", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
+            const HWND nameEdit = addEdit(ID_NAME_EDIT, MARGIN, y + 20, 420, 24);
+            if (nameEdit != nullptr)
+            {
+                SendMessageW(nameEdit, EM_SETREADONLY, TRUE, 0);
+            }
+            setEditText(ID_NAME_EDIT, m_currentAppName);
+            y += 50;
+        }
+        else
+        {
+            addLabel("Enter a name for the new app:", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
+            m_initialFocus = addEdit(ID_NAME_EDIT, MARGIN, y + 20, 420, 24);
+            y += 50;
+        }
+
+        const std::string appDescription = editing
+            ? "app [" + m_currentAppName + "]"
+            : "the new app";
+        addLabel("Enter the username for " + appDescription + ":", MARGIN, y,
+            CLIENT_WIDTH - 2 * MARGIN, 20);
+        const HWND usernameEdit = addEdit(ID_USERNAME_EDIT, MARGIN, y + 20, 420, 24);
+        if (editing)
+        {
+            m_initialFocus = usernameEdit;
+        }
         y += 50;
 
-        addLabel("Enter the username for the new app:", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
-        addEdit(ID_USERNAME_EDIT, MARGIN, y + 20, 420, 24);
-        y += 50;
-
-        addLabel("Enter a password for the new app:", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
+        addLabel("Enter a password for " + appDescription + ":", MARGIN, y,
+            CLIENT_WIDTH - 2 * MARGIN, 20);
         addEdit(ID_PASSWORD_EDIT, MARGIN, y + 20, 420, 24, true);
         constexpr int GENERATE_BUTTON_WIDTH{200};
         addButton("Generate new password", ID_GENERATE_PASSWORD, MARGIN + 420 + 12, y + 16,
@@ -246,7 +298,8 @@ namespace Gui
         m_contentStrengthCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 16);
         y += 20;
 
-        addLabel("Confirm the password for the new app:", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
+        addLabel("Confirm the password for " + appDescription + ":", MARGIN, y,
+            CLIENT_WIDTH - 2 * MARGIN, 20);
         addEdit(ID_CONFIRM_EDIT, MARGIN, y + 20, 420, 24, true);
         y += 50;
 
@@ -254,19 +307,29 @@ namespace Gui
         addMultilineEdit(ID_ADDITIONAL_INFO_EDIT, MARGIN, y + 20, CLIENT_WIDTH - 2 * MARGIN, 52);
         y += 74;
 
-        const HWND confirmButton = addButton("Add app", ID_CONFIRM, centeredX(150), y, 150,
-            BUTTON_HEIGHT, true);
+        const HWND confirmButton = addButton(editing ? "Save changes" : "Add app", ID_CONFIRM,
+            centeredX(150), y, 150, BUTTON_HEIGHT, true);
         if (restoreDraft)
         {
-            setEditText(ID_NAME_EDIT, m_addAppDraftName);
-            setEditText(ID_USERNAME_EDIT, m_addAppDraftUsername);
-            setEditText(ID_PASSWORD_EDIT, m_addAppDraftPassword);
-            setEditText(ID_CONFIRM_EDIT, m_addAppDraftConfirmation);
-            setEditText(ID_ADDITIONAL_INFO_EDIT, m_addAppDraftAdditionalInformation);
+            if (!editing)
+            {
+                setEditText(ID_NAME_EDIT, m_appDraftName);
+            }
+            setEditText(ID_USERNAME_EDIT, m_appDraftUsername);
+            setEditText(ID_PASSWORD_EDIT, m_appDraftPassword);
+            setEditText(ID_CONFIRM_EDIT, m_appDraftConfirmation);
+            setEditText(ID_ADDITIONAL_INFO_EDIT, m_appDraftAdditionalInformation);
             if (confirmButton != nullptr)
             {
                 m_initialFocus = confirmButton;
             }
+        }
+        else if (editing)
+        {
+            setEditText(ID_USERNAME_EDIT, currentUsername);
+            setEditText(ID_PASSWORD_EDIT, currentPassword);
+            setEditText(ID_CONFIRM_EDIT, currentPassword);
+            setEditText(ID_ADDITIONAL_INFO_EDIT, currentAdditionalInformation);
         }
         updateStrengthDisplay();
     }
@@ -279,7 +342,7 @@ namespace Gui
         addNoticeLabel();
 
         int y = CONTENT_TOP;
-        const std::string appName = Core::trim(m_addAppDraftName);
+        const std::string appName = Core::trim(m_appDraftName);
         const std::string instruction = appName.empty()
             ? "Choose a difficulty for the new app password:"
             : "Choose a difficulty for app [" + appName + "]:";

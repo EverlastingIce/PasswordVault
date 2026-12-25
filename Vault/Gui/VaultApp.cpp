@@ -337,7 +337,8 @@ namespace Gui
             }
             else if (commandId == ID_ADD_APP)
             {
-                clearAddAppDraft();
+                m_appFormMode = AppFormMode::Add;
+                clearAppDraft();
                 m_notice.clear();
                 showScreen(Screen::AddApp);
             }
@@ -346,6 +347,16 @@ namespace Gui
             if (commandId == ID_CONFIRM)
             {
                 addApp();
+            }
+            else if (commandId == ID_GENERATE_PASSWORD)
+            {
+                openPasswordGenerator();
+            }
+            break;
+        case Screen::EditApp:
+            if (commandId == ID_CONFIRM)
+            {
+                updateApp();
             }
             else if (commandId == ID_GENERATE_PASSWORD)
             {
@@ -378,6 +389,10 @@ namespace Gui
             else if (commandId == ID_COPY_PASSWORD)
             {
                 copyAppField(true);
+            }
+            else if (commandId == ID_EDIT_APP)
+            {
+                openEditApp();
             }
             break;
         default:
@@ -420,13 +435,18 @@ namespace Gui
             showScreen(Screen::AppList);
             break;
         case Screen::AddApp:
-            clearAddAppDraft();
+            clearAppDraft();
             showScreen(Screen::OpenedSafe);
             break;
-        case Screen::GeneratePassword:
-            m_restoreAddAppDraft = true;
+        case Screen::EditApp:
+            clearAppDraft();
             m_notice.clear();
-            showScreen(Screen::AddApp);
+            showScreen(Screen::AppEntry);
+            break;
+        case Screen::GeneratePassword:
+            m_restoreAppDraft = true;
+            m_notice.clear();
+            showScreen(m_appFormMode == AppFormMode::Edit ? Screen::EditApp : Screen::AddApp);
             break;
         case Screen::MainMenu:
             break;

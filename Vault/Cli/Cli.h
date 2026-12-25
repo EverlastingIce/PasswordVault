@@ -41,6 +41,15 @@ namespace Cli
             Strong = 3
         };
 
+        enum class EditPasswordChoice : int
+        {
+            Invalid = -1,
+            GoBack = 0,
+            Keep = 1,
+            Manual = 2,
+            Generate = 3
+        };
+
         std::istream& m_in;
         std::ostream& m_out;
         std::filesystem::path m_appDir;
@@ -65,11 +74,15 @@ namespace Cli
         void runOpenedSafe(const std::filesystem::path& vaultPath, const std::filesystem::path& safePath,
             const std::string& safePassword, Safe::SafeContents& contents);
         void showAppList(const std::filesystem::path& vaultPath, const std::filesystem::path& safePath,
-            const Safe::SafeContents& contents);
+            const std::string& safePassword, Safe::SafeContents& contents);
         void showAppEntry(const std::filesystem::path& vaultPath, const std::filesystem::path& safePath,
-            const std::string& appName, const Safe::AppEntry& entry);
+            const std::string& safePassword, Safe::SafeContents& contents, const std::string& appName);
         void addAppToSafe(const std::filesystem::path& safePath, const std::string& safePassword,
             Safe::SafeContents& contents);
+        void editAppInSafe(const std::filesystem::path& safePath, const std::string& safePassword,
+            Safe::SafeContents& contents, const std::string& appName);
+        bool promptNewAppPassword(const std::string& appName, const std::string& safeName,
+            bool editing, std::string& password);
         bool promptGeneratedPassword(const std::string& appName, std::string& password);
     };
 }

@@ -868,6 +868,134 @@ TEST_F(CliTest, MismatchedAppPasswordsDecliningRetryDoesNotAddApp)
     EXPECT_TRUE(contents.apps.empty());
 }
 
+TEST_F(CliTest, EditingAppUpdatesFieldsWithoutChangingItsName)
+{
+    Safe::Safe work{m_appDir, "Work"};
+    Safe::SafeContents initial;
+    initial.apps["GitHub"] = {"alice", "hunter2", "Existing account"};
+    Safe::SafeFile::save(work.vaultDir() / "safe.vt", initial, "vault-pass");
+
+    const CliResult result = runCli(
+        "2\n1\n2\n1\nvault-pass\n"
+        "1\n1\n"
+        "1\n"
+        "alice-new\n"
+        "2\nnew-pass-456\nnew-pass-456\n"
+        "n\nUpdated account note\n"
+        "0\n0\n0\n0\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("1. Edit app"), std::string::npos);
+    EXPECT_NE(result.output.find("Edit app [GitHub] (the app name cannot be changed)"),
+        std::string::npos);
+    EXPECT_NE(result.output.find("Updated app [GitHub] in safe [safe.vt]"), std::string::npos);
+    EXPECT_NE(result.output.find("Username: alice-new"), std::string::npos);
+    EXPECT_NE(result.output.find("Password: new-pass-456"), std::string::npos);
+    EXPECT_NE(result.output.find("Additional information: Updated account note"),
+        std::string::npos);
+
+    const Safe::SafeContents contents = Safe::SafeFile::load(m_appDir / "Work" / "safe.vt", "vault-pass");
+    ASSERT_EQ(contents.apps.size(), 1u);
+    ASSERT_TRUE(contents.apps.contains("GitHub"));
+    EXPECT_EQ(contents.apps.at("GitHub"),
+        (Safe::AppEntry{"alice-new", "new-pass-456", "Updated account note"}));
+
+    std::ifstream in(m_appDir / "Work" / "safe.vt", std::ios::binary);
+    const std::string fileText((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    EXPECT_EQ(fileText.find("new-pass-456"), std::string::npos);
+    EXPECT_EQ(fileText.find("alice-new"), std::string::npos);
+    EXPECT_EQ(fileText.find("Updated account note"), std::string::npos);
+}
+
+TEST_F(CliTest, EditingAppCanKeepPasswordAndClearAdditionalInformation)
+{
+    Safe::Safe work{m_appDir, "Work"};
+    Safe::SafeContents initial;
+    initial.apps["GitHub"] = {"alice", "hunter2", "Existing account"};
+    Safe::SafeFile::save(work.vaultDir() / "safe.vt", initial, "vault-pass");
+
+    const CliResult result = runCli(
+        "2\n1\n2\n1\nvault-pass\n"
+        "1\n1\n"
+        "1\n"
+        "\n"
+        "9\n1\n"
+        "n\n\n"
+        "0\n0\n0\n0\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("1. Keep the current password"), std::string::npos);
+    EXPECT_EQ(countOccurrences(result.output, "Set the password for app [GitHub]:"), 2u);
+    EXPECT_NE(result.output.find("Updated app [GitHub] in safe [safe.vt]"), std::string::npos);
+    EXPECT_NE(result.output.find("Additional information: \n"), std::string::npos);
+
+    const Safe::SafeContents contents = Safe::SafeFile::load(m_appDir / "Work" / "safe.vt", "vault-pass");
+    ASSERT_EQ(contents.apps.size(), 1u);
+    EXPECT_EQ(contents.apps.at("GitHub"), (Safe::AppEntry{"alice", "hunter2", ""}));
+}
+
+TEST_F(CliTest, EditingAppCancelAndPasswordMismatchLeaveEntryUnchanged)
+{
+    Safe::Safe work{m_appDir, "Work"};
+    Safe::SafeContents initial;
+    initial.apps["GitHub"] = {"alice", "hunter2", "Existing account"};
+    Safe::SafeFile::save(work.vaultDir() / "safe.vt", initial, "vault-pass");
+
+    const CliResult result = runCli(
+        "2\n1\n2\n1\nvault-pass\n"
+        "1\n1\n"
+        "1\nchanged-user\n0\n"
+        "1\nchanged-user\n"
+        "2\nfirst-pass\nsecond-pass\nmaybe\nno\n"
+        "0\n0\n0\n0\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("Passwords do not match."), std::string::npos);
+    EXPECT_NE(result.output.find("Please answer yes or no."), std::string::npos);
+    EXPECT_NE(result.output.find(
+        "Passwords do not match. App [GitHub] was not updated in safe [safe.vt]."),
+        std::string::npos);
+    EXPECT_EQ(result.output.find("Updated app"), std::string::npos);
+
+    const Safe::SafeContents contents = Safe::SafeFile::load(m_appDir / "Work" / "safe.vt", "vault-pass");
+    ASSERT_EQ(contents.apps.size(), 1u);
+    EXPECT_EQ(contents.apps.at("GitHub"), (Safe::AppEntry{"alice", "hunter2", "Existing account"}));
+}
+
+TEST_F(CliTest, EditingAppCanGenerateNewPassword)
+{
+    Safe::Safe work{m_appDir, "Work"};
+    Safe::SafeContents initial;
+    initial.apps["GitHub"] = {"alice", "hunter2", "Existing account"};
+    Safe::SafeFile::save(work.vaultDir() / "safe.vt", initial, "vault-pass");
+
+    const CliResult result = runCli(
+        "2\n1\n2\n1\nvault-pass\n"
+        "1\n1\n"
+        "1\n"
+        "\n"
+        "3\n2\ny\n"
+        "y\n"
+        "0\n0\n0\n0\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("3. Generate a new password"), std::string::npos);
+    EXPECT_NE(result.output.find("Updated app [GitHub] in safe [safe.vt]"), std::string::npos);
+
+    const Safe::SafeContents contents = Safe::SafeFile::load(m_appDir / "Work" / "safe.vt", "vault-pass");
+    ASSERT_EQ(contents.apps.size(), 1u);
+    const Safe::AppEntry& entry = contents.apps.at("GitHub");
+    EXPECT_EQ(entry.username, "alice");
+    EXPECT_EQ(entry.additionalInformation, "Existing account");
+    const Core::PasswordStrength strength = Core::evaluatePasswordStrength(entry.password);
+    EXPECT_EQ(entry.password.size(), 10u);
+    EXPECT_EQ(strength.lengthLevel, Core::StrengthLevel::Medium);
+    EXPECT_EQ(strength.contentLevel, Core::StrengthLevel::Medium);
+    EXPECT_TRUE(strength.hasLetters);
+    EXPECT_TRUE(strength.hasNumbers);
+    EXPECT_FALSE(strength.hasSymbols);
+}
+
 TEST_F(CliTest, GeneratedPasswordsMatchSelectedDifficulty)
 {
     Safe::Safe work{m_appDir, "Work"};
