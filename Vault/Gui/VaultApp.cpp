@@ -3,288 +3,21 @@
 #include <algorithm>
 #include <commctrl.h>
 #include <cstring>
-#include <dwmapi.h>
 #include <exception>
 #include <string_view>
-#include <uxtheme.h>
 #include <utility>
 
+#include "GuiPainting.h"
+#include "GuiText.h"
+#include "GuiTheme.h"
 #include "PasswordGenerator.h"
 #include "PasswordStrengthText.h"
 #include "Safe.h"
 #include "StringUtils.h"
+#include "VaultAppConstants.h"
 
 namespace Gui
 {
-    constexpr wchar_t WINDOW_CLASS_NAME[] = L"PasswordVaultGuiWindow";
-    constexpr int CLIENT_WIDTH{680};
-    constexpr int CLIENT_HEIGHT{560};
-    constexpr int MARGIN{24};
-    constexpr int TITLE_WIDTH{380};
-    constexpr int TITLE_X{(CLIENT_WIDTH - TITLE_WIDTH) / 2};
-    constexpr int TITLE_Y{16};
-    constexpr int TITLE_HEIGHT{34};
-    constexpr int NOTICE_Y{92};
-    constexpr int NOTICE_HEIGHT{38};
-    constexpr int CONTENT_TOP{144};
-    constexpr int BUTTON_HEIGHT{32};
-    constexpr int BUTTON_SPACING{40};
-    constexpr int ITEM_HEIGHT{30};
-    constexpr int ITEM_SPACING{36};
-    constexpr int FIELD_HEIGHT{26};
-    constexpr int NAV_BUTTON_WIDTH{84};
-    constexpr int NAV_BUTTON_HEIGHT{28};
-    constexpr int THEME_BUTTON_WIDTH{110};
-    constexpr int QUIT_Y{16};
-    constexpr int BACK_Y{54};
-    constexpr int BUSY_LABEL_Y{CLIENT_HEIGHT - 64};
-    constexpr int BUSY_PROGRESS_Y{CLIENT_HEIGHT - 42};
-    constexpr int BUSY_PROGRESS_HEIGHT{16};
-
-    constexpr UINT WM_APP_WORK_PROGRESS{WM_APP + 1};
-    constexpr UINT WM_APP_WORK_DONE{WM_APP + 2};
-
-    enum ControlId : int
-    {
-        ID_BACK = 1,
-        ID_QUIT = 2,
-        ID_NEW_VAULT = 3,
-        ID_OPEN_FOLDER = 4,
-        ID_CREATE_SAFE = 5,
-        ID_OPEN_SAFE = 6,
-        ID_VIEW_APPS = 7,
-        ID_ADD_APP = 8,
-        ID_CONFIRM = 9,
-        ID_COPY_USERNAME = 10,
-        ID_COPY_PASSWORD = 11,
-        ID_THEME = 12,
-        ID_GENERATE_PASSWORD = 13,
-        ID_DIFFICULTY_WEAK = 14,
-        ID_DIFFICULTY_MEDIUM = 15,
-        ID_DIFFICULTY_STRONG = 16,
-        ID_ACCEPT_GENERATED = 17,
-        ID_NAME_EDIT = 200,
-        ID_USERNAME_EDIT = 201,
-        ID_PASSWORD_EDIT = 202,
-        ID_CONFIRM_EDIT = 203,
-        ID_GENERATED_PASSWORD_EDIT = 204,
-        ID_ADDITIONAL_INFO_EDIT = 205,
-        ID_ITEM_BASE = 1000
-    };
-
-    constexpr DWORD DWMWA_USE_IMMERSIVE_DARK_MODE_VALUE{20};
-    constexpr DWORD DWMWA_USE_IMMERSIVE_DARK_MODE_OLD{19};
-
-    enum class DarkColor : COLORREF
-    {
-        WindowBackground = RGB(24, 27, 33),
-        EditBackground = RGB(18, 21, 26),
-        ButtonBackground = RGB(45, 52, 62),
-        ButtonPressed = RGB(34, 40, 49),
-        ButtonDisabled = RGB(35, 39, 46),
-        ButtonBorder = RGB(55, 64, 77),
-        Accent = RGB(64, 132, 220),
-        AccentPressed = RGB(48, 105, 180),
-        OnAccent = RGB(245, 248, 252),
-        Text = RGB(230, 235, 242),
-        MutedText = RGB(138, 150, 166),
-        ProgressTrack = RGB(37, 43, 52),
-        Weak = RGB(242, 115, 115),
-        Medium = RGB(235, 183, 85),
-        Strong = RGB(110, 200, 145)
-    };
-
-    enum class LightColor : COLORREF
-    {
-        WindowBackground = RGB(242, 244, 248),
-        EditBackground = RGB(255, 255, 255),
-        ButtonBackground = RGB(225, 230, 238),
-        ButtonPressed = RGB(204, 212, 224),
-        ButtonDisabled = RGB(232, 235, 240),
-        ButtonBorder = RGB(170, 180, 194),
-        Accent = RGB(40, 108, 200),
-        AccentPressed = RGB(32, 88, 166),
-        OnAccent = RGB(255, 255, 255),
-        Text = RGB(28, 34, 42),
-        MutedText = RGB(120, 130, 144),
-        ProgressTrack = RGB(215, 221, 230),
-        Weak = RGB(185, 50, 50),
-        Medium = RGB(160, 110, 0),
-        Strong = RGB(30, 130, 70)
-    };
-
-    struct ThemeColors
-    {
-        COLORREF windowBackground;
-        COLORREF editBackground;
-        COLORREF buttonBackground;
-        COLORREF buttonPressed;
-        COLORREF buttonDisabled;
-        COLORREF buttonBorder;
-        COLORREF accent;
-        COLORREF accentPressed;
-        COLORREF onAccent;
-        COLORREF text;
-        COLORREF mutedText;
-        COLORREF progressTrack;
-        COLORREF weak;
-        COLORREF medium;
-        COLORREF strong;
-    };
-
-    constexpr ThemeColors DARK_THEME{
-        .windowBackground = static_cast<COLORREF>(DarkColor::WindowBackground),
-        .editBackground = static_cast<COLORREF>(DarkColor::EditBackground),
-        .buttonBackground = static_cast<COLORREF>(DarkColor::ButtonBackground),
-        .buttonPressed = static_cast<COLORREF>(DarkColor::ButtonPressed),
-        .buttonDisabled = static_cast<COLORREF>(DarkColor::ButtonDisabled),
-        .buttonBorder = static_cast<COLORREF>(DarkColor::ButtonBorder),
-        .accent = static_cast<COLORREF>(DarkColor::Accent),
-        .accentPressed = static_cast<COLORREF>(DarkColor::AccentPressed),
-        .onAccent = static_cast<COLORREF>(DarkColor::OnAccent),
-        .text = static_cast<COLORREF>(DarkColor::Text),
-        .mutedText = static_cast<COLORREF>(DarkColor::MutedText),
-        .progressTrack = static_cast<COLORREF>(DarkColor::ProgressTrack),
-        .weak = static_cast<COLORREF>(DarkColor::Weak),
-        .medium = static_cast<COLORREF>(DarkColor::Medium),
-        .strong = static_cast<COLORREF>(DarkColor::Strong)
-    };
-
-    constexpr ThemeColors LIGHT_THEME{
-        .windowBackground = static_cast<COLORREF>(LightColor::WindowBackground),
-        .editBackground = static_cast<COLORREF>(LightColor::EditBackground),
-        .buttonBackground = static_cast<COLORREF>(LightColor::ButtonBackground),
-        .buttonPressed = static_cast<COLORREF>(LightColor::ButtonPressed),
-        .buttonDisabled = static_cast<COLORREF>(LightColor::ButtonDisabled),
-        .buttonBorder = static_cast<COLORREF>(LightColor::ButtonBorder),
-        .accent = static_cast<COLORREF>(LightColor::Accent),
-        .accentPressed = static_cast<COLORREF>(LightColor::AccentPressed),
-        .onAccent = static_cast<COLORREF>(LightColor::OnAccent),
-        .text = static_cast<COLORREF>(LightColor::Text),
-        .mutedText = static_cast<COLORREF>(LightColor::MutedText),
-        .progressTrack = static_cast<COLORREF>(LightColor::ProgressTrack),
-        .weak = static_cast<COLORREF>(LightColor::Weak),
-        .medium = static_cast<COLORREF>(LightColor::Medium),
-        .strong = static_cast<COLORREF>(LightColor::Strong)
-    };
-
-    ////////////////////////////////////////////////////////////////////////////////
-    static std::string_view themeToggleLabel(bool dark)
-    {
-        return dark ? "Light mode" : "Dark mode";
-    }
-
-    ////////////////////////////////////////////////////////////////////////////////
-    static std::wstring widen(std::string_view text)
-    {
-        if (text.empty())
-        {
-            return {};
-        }
-
-        const int size = MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()),
-            nullptr, 0);
-        if (size <= 0)
-        {
-            return {};
-        }
-
-        std::wstring result(static_cast<std::size_t>(size), L'\0');
-        MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()),
-            result.data(), size);
-        return result;
-    }
-
-    ////////////////////////////////////////////////////////////////////////////////
-    static std::string narrow(std::wstring_view text)
-    {
-        if (text.empty())
-        {
-            return {};
-        }
-
-        const int size = WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()),
-            nullptr, 0, nullptr, nullptr);
-        if (size <= 0)
-        {
-            return {};
-        }
-
-        std::string result(static_cast<std::size_t>(size), '\0');
-        WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()),
-            result.data(), size, nullptr, nullptr);
-        return result;
-    }
-
-    ////////////////////////////////////////////////////////////////////////////////
-    static std::string normalizeLineEndings(std::string_view text)
-    {
-        std::string result;
-        result.reserve(text.size());
-        for (std::size_t index = 0; index < text.size(); ++index)
-        {
-            if (text[index] == '\r')
-            {
-                if (index + 1 < text.size() && text[index + 1] == '\n')
-                {
-                    ++index;
-                }
-                result.push_back('\n');
-            }
-            else
-            {
-                result.push_back(text[index]);
-            }
-        }
-        return result;
-    }
-
-    ////////////////////////////////////////////////////////////////////////////////
-    static std::string toControlLineEndings(std::string_view text)
-    {
-        std::string result;
-        result.reserve(text.size());
-        for (const char character : text)
-        {
-            if (character == '\n')
-            {
-                result += "\r\n";
-            }
-            else if (character != '\r')
-            {
-                result.push_back(character);
-            }
-        }
-        return result;
-    }
-
-    ////////////////////////////////////////////////////////////////////////////////
-    static void setControlText(HWND control, std::string_view text)
-    {
-        const std::wstring wideText = widen(text);
-        SendMessageW(control, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(wideText.c_str()));
-    }
-
-    ////////////////////////////////////////////////////////////////////////////////
-    static std::wstring controlText(HWND control)
-    {
-        const int length = static_cast<int>(SendMessageW(control, WM_GETTEXTLENGTH, 0, 0));
-        if (length <= 0)
-        {
-            return {};
-        }
-
-        std::wstring text(static_cast<std::size_t>(length) + 1, L'\0');
-        const int copied = static_cast<int>(SendMessageW(control, WM_GETTEXT,
-            static_cast<WPARAM>(length + 1), reinterpret_cast<LPARAM>(text.data())));
-        if (copied <= 0)
-        {
-            return {};
-        }
-        text.resize(static_cast<std::size_t>(copied));
-        return text;
-    }
-
     ////////////////////////////////////////////////////////////////////////////////
     static bool copyTextToClipboard(HWND owner, std::string_view text)
     {
@@ -324,47 +57,6 @@ namespace Gui
         }
         CloseClipboard();
         return copied;
-    }
-
-    ////////////////////////////////////////////////////////////////////////////////
-    static std::string pathText(const std::filesystem::path& path)
-    {
-        return narrow(path.wstring());
-    }
-
-    ////////////////////////////////////////////////////////////////////////////////
-    static std::string fileNameText(const std::filesystem::path& path)
-    {
-        return pathText(path.filename());
-    }
-
-    ////////////////////////////////////////////////////////////////////////////////
-    static COLORREF strengthColor(Core::StrengthLevel level, bool dark)
-    {
-        const ThemeColors& colors = dark ? DARK_THEME : LIGHT_THEME;
-        switch (level)
-        {
-        case Core::StrengthLevel::Weak:
-            return colors.weak;
-        case Core::StrengthLevel::Medium:
-            return colors.medium;
-        case Core::StrengthLevel::Strong:
-            return colors.strong;
-        }
-        return colors.text;
-    }
-
-    ////////////////////////////////////////////////////////////////////////////////
-    static void styleProgressBar(HWND progress, const ThemeColors& colors)
-    {
-        if (progress == nullptr)
-        {
-            return;
-        }
-
-        SetWindowTheme(progress, L"", L"");
-        SendMessageW(progress, PBM_SETBKCOLOR, 0, static_cast<LPARAM>(colors.progressTrack));
-        SendMessageW(progress, PBM_SETBARCOLOR, 0, static_cast<LPARAM>(colors.accent));
     }
 
     ////////////////////////////////////////////////////////////////////////////////
@@ -439,7 +131,7 @@ namespace Gui
             return false;
         }
 
-        applyTitleBarTheme();
+        applyTitleBarTheme(m_hwnd, m_darkMode);
         ShowWindow(m_hwnd, showCommand);
         showScreen(Screen::MainMenu);
         UpdateWindow(m_hwnd);
@@ -562,7 +254,7 @@ namespace Gui
             return handleStaticColor(reinterpret_cast<HDC>(wParam), reinterpret_cast<HWND>(lParam));
         case WM_CTLCOLOREDIT:
         {
-            const ThemeColors& colors = m_darkMode ? DARK_THEME : LIGHT_THEME;
+            const ThemeColors& colors = themeColors(m_darkMode);
             HDC deviceContext = reinterpret_cast<HDC>(wParam);
             SetTextColor(deviceContext, colors.text);
             SetBkColor(deviceContext, colors.editBackground);
@@ -603,113 +295,25 @@ namespace Gui
     ////////////////////////////////////////////////////////////////////////////////
     LRESULT VaultApp::handleStaticColor(HDC deviceContext, HWND control) const
     {
-        const ThemeColors& colors = m_darkMode ? DARK_THEME : LIGHT_THEME;
-        SetBkMode(deviceContext, TRANSPARENT);
-
-        const int controlId = GetDlgCtrlID(control);
-        if (controlId == ID_NAME_EDIT || controlId == ID_USERNAME_EDIT ||
-            controlId == ID_PASSWORD_EDIT || controlId == ID_CONFIRM_EDIT ||
-            controlId == ID_GENERATED_PASSWORD_EDIT || controlId == ID_ADDITIONAL_INFO_EDIT)
-        {
-            SetTextColor(deviceContext,
-                IsWindowEnabled(control) ? colors.text : colors.mutedText);
-            SetBkColor(deviceContext, colors.editBackground);
-            return reinterpret_cast<LRESULT>(m_editBrush);
-        }
-
-        if (control == m_lengthStrengthCtrl)
-        {
-            SetTextColor(deviceContext, strengthColor(m_lengthLevel, m_darkMode));
-        }
-        else if (control == m_contentStrengthCtrl)
-        {
-            SetTextColor(deviceContext, strengthColor(m_contentLevel, m_darkMode));
-        }
-        else
-        {
-            SetTextColor(deviceContext, colors.text);
-        }
-        return reinterpret_cast<LRESULT>(m_windowBrush);
+        const StaticControlPaintState state{
+            .darkMode = m_darkMode,
+            .windowBrush = m_windowBrush,
+            .editBrush = m_editBrush,
+            .lengthStrengthCtrl = m_lengthStrengthCtrl,
+            .lengthLevel = m_lengthLevel,
+            .contentStrengthCtrl = m_contentStrengthCtrl,
+            .contentLevel = m_contentLevel
+        };
+        return colorStaticControl(deviceContext, control, state);
     }
 
     ////////////////////////////////////////////////////////////////////////////////
     LRESULT VaultApp::handleDrawItem(const DRAWITEMSTRUCT& item) const
     {
-        if (item.CtlType != ODT_BUTTON || item.hDC == nullptr)
-        {
-            return 0;
-        }
-
-        const ThemeColors& colors = m_darkMode ? DARK_THEME : LIGHT_THEME;
         const bool primary = std::find(m_primaryButtons.begin(), m_primaryButtons.end(),
             item.hwndItem) != m_primaryButtons.end();
-        const bool disabled = (item.itemState & ODS_DISABLED) != 0;
-        const bool pressed = (item.itemState & ODS_SELECTED) != 0;
-        const bool focused = (item.itemState & ODS_FOCUS) != 0 && m_keyboardNavigation;
-
-        COLORREF fill = colors.buttonBackground;
-        COLORREF border = colors.buttonBorder;
-        COLORREF text = colors.text;
-        if (primary && !disabled)
-        {
-            fill = pressed ? colors.accentPressed : colors.accent;
-            if (focused)
-            {
-                border = m_darkMode ? colors.accentPressed : colors.onAccent;
-            }
-            else
-            {
-                border = fill;
-            }
-            text = colors.onAccent;
-        }
-        else if (disabled)
-        {
-            fill = colors.buttonDisabled;
-            text = colors.mutedText;
-        }
-        else
-        {
-            fill = pressed ? colors.buttonPressed : colors.buttonBackground;
-            border = focused ? colors.accent : colors.buttonBorder;
-        }
-
-        HDC deviceContext = item.hDC;
-        const RECT buttonRect = item.rcItem;
-        // Clear the native button backing before drawing the rounded shape so
-        // its light system background does not show at the corners.
-        if (m_windowBrush != nullptr)
-        {
-            FillRect(deviceContext, &buttonRect, m_windowBrush);
-        }
-        HBRUSH fillBrush = CreateSolidBrush(fill);
-        HPEN borderPen = CreatePen(PS_SOLID, focused ? 2 : 1, border);
-        HGDIOBJ oldBrush = SelectObject(deviceContext, fillBrush);
-        HGDIOBJ oldPen = SelectObject(deviceContext, borderPen);
-        RoundRect(deviceContext, buttonRect.left, buttonRect.top, buttonRect.right,
-            buttonRect.bottom, 10, 10);
-        SelectObject(deviceContext, oldBrush);
-        SelectObject(deviceContext, oldPen);
-        DeleteObject(fillBrush);
-        DeleteObject(borderPen);
-
-        const std::wstring label = controlText(item.hwndItem);
-        RECT textRect = buttonRect;
-        if (pressed)
-        {
-            OffsetRect(&textRect, 0, 1);
-        }
-        SetBkMode(deviceContext, TRANSPARENT);
-        SetTextColor(deviceContext, text);
-        HFONT font = reinterpret_cast<HFONT>(SendMessageW(item.hwndItem, WM_GETFONT, 0, 0));
-        HGDIOBJ oldFont = font == nullptr ? nullptr : SelectObject(deviceContext, font);
-        DrawTextW(deviceContext, label.c_str(), static_cast<int>(label.size()), &textRect,
-            DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
-        if (oldFont != nullptr)
-        {
-            SelectObject(deviceContext, oldFont);
-        }
-        return 1;
+        return drawOwnerDrawnButton(item, m_darkMode, m_keyboardNavigation, primary,
+            m_windowBrush);
     }
 
     ////////////////////////////////////////////////////////////////////////////////
@@ -939,7 +543,7 @@ namespace Gui
     ////////////////////////////////////////////////////////////////////////////////
     void VaultApp::updateThemeBrushes()
     {
-        const ThemeColors& colors = m_darkMode ? DARK_THEME : LIGHT_THEME;
+        const ThemeColors& colors = themeColors(m_darkMode);
         HBRUSH windowBrush = CreateSolidBrush(colors.windowBackground);
         HBRUSH editBrush = CreateSolidBrush(colors.editBackground);
 
@@ -956,33 +560,16 @@ namespace Gui
     }
 
     ////////////////////////////////////////////////////////////////////////////////
-    void VaultApp::applyTitleBarTheme()
-    {
-        if (m_hwnd == nullptr)
-        {
-            return;
-        }
-
-        const BOOL dark = m_darkMode ? TRUE : FALSE;
-        if (FAILED(DwmSetWindowAttribute(m_hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE_VALUE,
-            &dark, sizeof(dark))))
-        {
-            DwmSetWindowAttribute(m_hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE_OLD, &dark,
-                sizeof(dark));
-        }
-    }
-
-    ////////////////////////////////////////////////////////////////////////////////
     void VaultApp::toggleTheme()
     {
         m_darkMode = !m_darkMode;
         updateThemeBrushes();
-        applyTitleBarTheme();
+        applyTitleBarTheme(m_hwnd, m_darkMode);
         if (HWND toggleButton = GetDlgItem(m_hwnd, ID_THEME))
         {
             setControlText(toggleButton, themeToggleLabel(m_darkMode));
         }
-        styleProgressBar(m_busyProgressCtrl, m_darkMode ? DARK_THEME : LIGHT_THEME);
+        styleProgressBar(m_busyProgressCtrl, themeColors(m_darkMode));
         RedrawWindow(m_hwnd, nullptr, nullptr,
             RDW_ERASE | RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
     }
@@ -1163,7 +750,7 @@ namespace Gui
         {
             SendMessageW(m_busyProgressCtrl, PBM_SETRANGE32, 0, 100);
             SendMessageW(m_busyProgressCtrl, PBM_SETPOS, 0, 0);
-            styleProgressBar(m_busyProgressCtrl, m_darkMode ? DARK_THEME : LIGHT_THEME);
+            styleProgressBar(m_busyProgressCtrl, themeColors(m_darkMode));
         }
     }
 
@@ -1377,23 +964,7 @@ namespace Gui
         {
             return {};
         }
-
-        const int length = static_cast<int>(SendMessageW(control, WM_GETTEXTLENGTH, 0, 0));
-        if (length <= 0)
-        {
-            return {};
-        }
-
-        std::wstring buffer(static_cast<std::size_t>(length) + 1, L'\0');
-        const int copied = static_cast<int>(
-            SendMessageW(control, WM_GETTEXT, static_cast<WPARAM>(length + 1),
-                reinterpret_cast<LPARAM>(buffer.data())));
-        if (copied <= 0)
-        {
-            return {};
-        }
-        buffer.resize(static_cast<std::size_t>(copied));
-        return normalizeLineEndings(narrow(buffer));
+        return normalizeLineEndings(narrow(controlText(control)));
     }
 
     ////////////////////////////////////////////////////////////////////////////////

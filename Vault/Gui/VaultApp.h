@@ -81,7 +81,6 @@ namespace Gui
         void requestQuit();
         void toggleTheme();
         void updateThemeBrushes();
-        void applyTitleBarTheme();
         void handleWorkerDone();
         void handleWorkerProgress(int percent);
         void startWorker(WorkerResult::Kind kind, std::string_view busyLabel,
