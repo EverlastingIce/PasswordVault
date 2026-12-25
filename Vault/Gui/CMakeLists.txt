@@ -1,5 +1,9 @@
 add_executable(VaultApp WIN32
     VaultApp.cpp
+    VaultAppActions.cpp
+    VaultAppControls.cpp
+    VaultAppScreens.cpp
+    VaultAppWorker.cpp
     GuiPainting.cpp
     GuiText.cpp
     GuiTheme.cpp
