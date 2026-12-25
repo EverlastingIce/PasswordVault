@@ -326,6 +326,17 @@ TEST_F(SafeTest, ListingSafeFilesInMissingDirectoryReturnsEmpty)
     EXPECT_TRUE(safes.empty());
 }
 
+TEST_F(SafeTest, AppNamesReturnsNamesInStoredOrder)
+{
+    Safe::SafeContents contents = Safe::SafeFile::create();
+    contents.apps["Steam"] = {"bob", "s3cret", "Gaming account"};
+    contents.apps["Bank"] = {"carol", "pin", ""};
+    contents.apps["GitHub"] = {"alice", "hunter2", "Primary work account"};
+
+    EXPECT_EQ(Safe::appNames(contents), (std::vector<std::string>{"Bank", "GitHub", "Steam"}));
+    EXPECT_TRUE(Safe::appNames(Safe::SafeContents{}).empty());
+}
+
 TEST_F(SafeTest, EncryptsSafeFileAsVersionedEnvelopeWithoutPlaintext)
 {
     Safe::SafeContents contents = Safe::SafeFile::create();
@@ -532,6 +543,29 @@ TEST_F(SafeTest, RejectsTamperedEnvelope)
         EXPECT_THROW((void)Safe::SafeFile::decryptFromJson(tampered.dump(), "master-pass"),
             Safe::AuthenticationError);
     }
+}
+
+TEST_F(SafeTest, AddAppSavesUpdatedContentsAndLeavesInputUnchanged)
+{
+    const fs::path filePath = m_appDir / "add-app.vt";
+    Safe::SafeContents original = Safe::SafeFile::create();
+    original.apps["GitHub"] = {"alice", "hunter2", "Primary work account"};
+
+    std::vector<int> progress;
+    const Safe::SafeContents updated = Safe::SafeFile::addApp(filePath, original, "Steam",
+        Safe::AppEntry{"bob", "s3cret", "Gaming account"}, "master-pass",
+        [&progress](int percent) { progress.push_back(percent); });
+
+    ASSERT_EQ(original.apps.size(), 1u);
+    EXPECT_FALSE(original.apps.contains("Steam"));
+    ASSERT_TRUE(updated.apps.contains("GitHub"));
+    ASSERT_TRUE(updated.apps.contains("Steam"));
+    EXPECT_EQ(updated.apps.at("Steam"), (Safe::AppEntry{"bob", "s3cret", "Gaming account"}));
+    ASSERT_FALSE(progress.empty());
+    EXPECT_EQ(progress.back(), 100);
+
+    const Safe::SafeContents loaded = Safe::SafeFile::load(filePath, "master-pass");
+    EXPECT_EQ(loaded, updated);
 }
 
 TEST_F(SafeTest, SafeFileSaveAndLoadRoundTrip)

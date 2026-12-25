@@ -1956,12 +1956,7 @@ namespace Gui
             return;
         }
 
-        m_appNames.clear();
-        for (const auto& [appName, entry] : m_contents.apps)
-        {
-            (void)entry;
-            m_appNames.push_back(appName);
-        }
+        m_appNames = Safe::appNames(m_contents);
         showScreen(Screen::AppList);
     }
 
@@ -2017,20 +2012,19 @@ namespace Gui
         }
 
         const std::string additionalInformation = Core::trim(editText(ID_ADDITIONAL_INFO_EDIT));
+        const Safe::AppEntry entry{username, password, additionalInformation};
 
         try
         {
-            Safe::SafeContents updated = m_contents;
-            updated.apps[appName] = Safe::AppEntry{username, password, additionalInformation};
             startWorker(WorkerResult::Kind::AddApp, "Encrypting safe",
-                [safePath = m_currentSafePath, safeName, appName, safePassword = m_safePassword,
-                    updated = std::move(updated)](WorkerResult& result,
-                    const Safe::ProgressCallback& progress)
+                [safePath = m_currentSafePath, safeName, appName, entry,
+                    contents = m_contents, safePassword = m_safePassword](
+                    WorkerResult& result, const Safe::ProgressCallback& progress)
                 {
                     result.safeName = safeName;
                     result.appName = appName;
-                    Safe::SafeFile::save(safePath, updated, safePassword, progress);
-                    result.contents = updated;
+                    result.contents = Safe::SafeFile::addApp(safePath, contents, appName, entry,
+                        safePassword, progress);
                 });
         }
         catch (const std::exception& error)

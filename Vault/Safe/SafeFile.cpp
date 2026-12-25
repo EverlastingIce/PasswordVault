@@ -620,9 +620,33 @@ namespace Safe
     }
 
     ////////////////////////////////////////////////////////////////////////////////
+    std::vector<std::string> appNames(const SafeContents& contents)
+    {
+        std::vector<std::string> names;
+        names.reserve(contents.apps.size());
+        for (const auto& [appName, entry] : contents.apps)
+        {
+            (void)entry;
+            names.push_back(appName);
+        }
+        return names;
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
     SafeContents SafeFile::create()
     {
         return SafeContents{};
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    SafeContents SafeFile::addApp(const std::filesystem::path& filePath,
+        const SafeContents& contents, const std::string& appName, const AppEntry& entry,
+        const std::string& password, const ProgressCallback& progress)
+    {
+        SafeContents updated = contents;
+        updated.apps[appName] = entry;
+        save(filePath, updated, password, progress);
+        return updated;
     }
 
     ////////////////////////////////////////////////////////////////////////////////

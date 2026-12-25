@@ -566,13 +566,7 @@ namespace Cli
             drawTitle(listTitle);
             drawNotice();
 
-            std::vector<std::string> appNames;
-            appNames.reserve(contents.apps.size());
-            for (const auto& [appName, entry] : contents.apps)
-            {
-                (void)entry;
-                appNames.push_back(appName);
-            }
+            const std::vector<std::string> appNames = Safe::appNames(contents);
 
             m_out << "Apps in safe [" << safeName << "]:\n";
             m_out << "  0. Go back\n";
@@ -806,11 +800,11 @@ namespace Cli
 
         try
         {
-            Safe::SafeContents updated = contents;
-            updated.apps[appName] = Safe::AppEntry{username, appPassword, additionalInformation};
+            Safe::SafeContents updated;
             {
                 ProgressBar progress(m_out, "Encrypting safe");
-                Safe::SafeFile::save(safePath, updated, safePassword,
+                updated = Safe::SafeFile::addApp(safePath, contents, appName,
+                    Safe::AppEntry{username, appPassword, additionalInformation}, safePassword,
                     [&progress](int percent) { progress.update(percent); });
             }
             contents = std::move(updated);
