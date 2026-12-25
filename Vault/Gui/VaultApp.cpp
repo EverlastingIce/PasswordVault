@@ -67,6 +67,7 @@ namespace Gui
         ID_PASSWORD_EDIT = 202,
         ID_CONFIRM_EDIT = 203,
         ID_GENERATED_PASSWORD_EDIT = 204,
+        ID_ADDITIONAL_INFO_EDIT = 205,
         ID_ITEM_BASE = 1000
     };
 
@@ -211,6 +212,48 @@ namespace Gui
         std::string result(static_cast<std::size_t>(size), '\0');
         WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()),
             result.data(), size, nullptr, nullptr);
+        return result;
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    static std::string normalizeLineEndings(std::string_view text)
+    {
+        std::string result;
+        result.reserve(text.size());
+        for (std::size_t index = 0; index < text.size(); ++index)
+        {
+            if (text[index] == '\r')
+            {
+                if (index + 1 < text.size() && text[index + 1] == '\n')
+                {
+                    ++index;
+                }
+                result.push_back('\n');
+            }
+            else
+            {
+                result.push_back(text[index]);
+            }
+        }
+        return result;
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    static std::string toControlLineEndings(std::string_view text)
+    {
+        std::string result;
+        result.reserve(text.size());
+        for (const char character : text)
+        {
+            if (character == '\n')
+            {
+                result += "\r\n";
+            }
+            else if (character != '\r')
+            {
+                result.push_back(character);
+            }
+        }
         return result;
     }
 
@@ -479,12 +522,19 @@ namespace Gui
             }
 
             // Owner-drawn buttons cannot use BS_DEFPUSHBUTTON, so Enter is routed
-            // to the screen's default action explicitly.
+            // to the screen's default action unless a multiline editor needs the key.
             if (message.message == WM_KEYDOWN && message.wParam == VK_RETURN &&
                 m_defaultButton != nullptr && IsWindowEnabled(m_defaultButton) != FALSE)
             {
-                SendMessageW(m_defaultButton, BM_CLICK, 0, 0);
-                continue;
+                const HWND focused = GetFocus();
+                const LONG_PTR focusedStyle = focused == nullptr
+                    ? 0
+                    : GetWindowLongPtrW(focused, GWL_STYLE);
+                if ((focusedStyle & ES_MULTILINE) == 0)
+                {
+                    SendMessageW(m_defaultButton, BM_CLICK, 0, 0);
+                    continue;
+                }
             }
             if (IsDialogMessageW(m_hwnd, &message) == 0)
             {
@@ -621,7 +671,7 @@ namespace Gui
         const int controlId = GetDlgCtrlID(control);
         if (controlId == ID_NAME_EDIT || controlId == ID_USERNAME_EDIT ||
             controlId == ID_PASSWORD_EDIT || controlId == ID_CONFIRM_EDIT ||
-            controlId == ID_GENERATED_PASSWORD_EDIT)
+            controlId == ID_GENERATED_PASSWORD_EDIT || controlId == ID_ADDITIONAL_INFO_EDIT)
         {
             SetTextColor(deviceContext,
                 IsWindowEnabled(control) ? colors.text : colors.mutedText);
@@ -1254,6 +1304,7 @@ namespace Gui
         m_addAppDraftUsername.clear();
         m_addAppDraftPassword.clear();
         m_addAppDraftConfirmation.clear();
+        m_addAppDraftAdditionalInformation.clear();
         m_restoreAddAppDraft = false;
     }
 
@@ -1363,6 +1414,14 @@ namespace Gui
     }
 
     ////////////////////////////////////////////////////////////////////////////////
+    HWND VaultApp::addMultilineEdit(int id, int x, int y, int width, int height, bool readOnly)
+    {
+        DWORD style = WS_BORDER | ES_LEFT | ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL | WS_TABSTOP;
+        style |= readOnly ? ES_READONLY : ES_WANTRETURN;
+        return addControl(0, L"EDIT", {}, style, x, y, width, height, id);
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
     HWND VaultApp::addNoticeLabel()
     {
         const std::string notice = m_notice;
@@ -1396,7 +1455,7 @@ namespace Gui
             return {};
         }
         buffer.resize(static_cast<std::size_t>(copied));
-        return narrow(buffer);
+        return normalizeLineEndings(narrow(buffer));
     }
 
     ////////////////////////////////////////////////////////////////////////////////
@@ -1418,7 +1477,7 @@ namespace Gui
         {
             return;
         }
-        setControlText(control, text);
+        setControlText(control, toControlLineEndings(text));
     }
 
     ////////////////////////////////////////////////////////////////////////////////
@@ -1648,6 +1707,8 @@ namespace Gui
         const Safe::AppEntry* entry = iterator == m_contents.apps.end() ? nullptr : &iterator->second;
         const std::string username = entry == nullptr ? std::string{} : entry->username;
         const std::string password = entry == nullptr ? std::string{} : entry->password;
+        const std::string additionalInformation =
+            entry == nullptr ? std::string{} : entry->additionalInformation;
 
         addTitle("Folder: " + fileNameText(m_currentFolder) + " > Safe: " +
             fileNameText(m_currentSafePath) + " > App: " + m_currentAppName);
@@ -1665,6 +1726,11 @@ namespace Gui
         addLabel("Password: " + password, MARGIN, CONTENT_TOP + 84, labelWidth, 22);
         m_initialFocus = addButton("Copy password", ID_COPY_PASSWORD, copyButtonX,
             CONTENT_TOP + 76, COPY_BUTTON_WIDTH, BUTTON_HEIGHT);
+        addLabel("Additional information:", MARGIN, CONTENT_TOP + 140,
+            CLIENT_WIDTH - 2 * MARGIN, 22);
+        addMultilineEdit(ID_ADDITIONAL_INFO_EDIT, MARGIN, CONTENT_TOP + 164,
+            CLIENT_WIDTH - 2 * MARGIN, 150, true);
+        setEditText(ID_ADDITIONAL_INFO_EDIT, additionalInformation);
     }
 
     ////////////////////////////////////////////////////////////////////////////////
@@ -1679,29 +1745,33 @@ namespace Gui
         m_restoreAddAppDraft = false;
 
         int y = CONTENT_TOP;
-        addLabel("Enter a name for the new app:", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 22);
-        m_initialFocus = addEdit(ID_NAME_EDIT, MARGIN, y + 24, 420, FIELD_HEIGHT);
-        y += 60;
+        addLabel("Enter a name for the new app:", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
+        m_initialFocus = addEdit(ID_NAME_EDIT, MARGIN, y + 20, 420, 24);
+        y += 50;
 
-        addLabel("Enter the username for the new app:", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 22);
-        addEdit(ID_USERNAME_EDIT, MARGIN, y + 24, 420, FIELD_HEIGHT);
-        y += 60;
+        addLabel("Enter the username for the new app:", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
+        addEdit(ID_USERNAME_EDIT, MARGIN, y + 20, 420, 24);
+        y += 50;
 
-        addLabel("Enter a password for the new app:", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 22);
-        addEdit(ID_PASSWORD_EDIT, MARGIN, y + 24, 420, FIELD_HEIGHT, true);
+        addLabel("Enter a password for the new app:", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
+        addEdit(ID_PASSWORD_EDIT, MARGIN, y + 20, 420, 24, true);
         constexpr int GENERATE_BUTTON_WIDTH{200};
-        addButton("Generate new password", ID_GENERATE_PASSWORD, MARGIN + 420 + 12, y + 21,
+        addButton("Generate new password", ID_GENERATE_PASSWORD, MARGIN + 420 + 12, y + 16,
             GENERATE_BUTTON_WIDTH, BUTTON_HEIGHT);
-        y += 56;
+        y += 50;
 
-        m_lengthStrengthCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
+        m_lengthStrengthCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 16);
+        y += 16;
+        m_contentStrengthCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 16);
         y += 20;
-        m_contentStrengthCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
-        y += 30;
 
-        addLabel("Confirm the password for the new app:", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 22);
-        addEdit(ID_CONFIRM_EDIT, MARGIN, y + 24, 420, FIELD_HEIGHT, true);
-        y += 68;
+        addLabel("Confirm the password for the new app:", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
+        addEdit(ID_CONFIRM_EDIT, MARGIN, y + 20, 420, 24, true);
+        y += 50;
+
+        addLabel("Additional information:", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
+        addMultilineEdit(ID_ADDITIONAL_INFO_EDIT, MARGIN, y + 20, CLIENT_WIDTH - 2 * MARGIN, 52);
+        y += 74;
 
         const HWND confirmButton = addButton("Add app", ID_CONFIRM, centeredX(150), y, 150,
             BUTTON_HEIGHT, true);
@@ -1711,6 +1781,7 @@ namespace Gui
             setEditText(ID_USERNAME_EDIT, m_addAppDraftUsername);
             setEditText(ID_PASSWORD_EDIT, m_addAppDraftPassword);
             setEditText(ID_CONFIRM_EDIT, m_addAppDraftConfirmation);
+            setEditText(ID_ADDITIONAL_INFO_EDIT, m_addAppDraftAdditionalInformation);
             if (confirmButton != nullptr)
             {
                 m_initialFocus = confirmButton;
@@ -2007,10 +2078,12 @@ namespace Gui
             return;
         }
 
+        const std::string additionalInformation = Core::trim(editText(ID_ADDITIONAL_INFO_EDIT));
+
         try
         {
             Safe::SafeContents updated = m_contents;
-            updated.apps[appName] = Safe::AppEntry{username, password};
+            updated.apps[appName] = Safe::AppEntry{username, password, additionalInformation};
             startWorker(WorkerResult::Kind::AddApp, "Encrypting safe",
                 [safePath = m_currentSafePath, safeName, appName, safePassword = m_safePassword,
                     updated = std::move(updated)](WorkerResult& result,
@@ -2035,6 +2108,7 @@ namespace Gui
         m_addAppDraftUsername = editText(ID_USERNAME_EDIT);
         m_addAppDraftPassword = editText(ID_PASSWORD_EDIT);
         m_addAppDraftConfirmation = editText(ID_CONFIRM_EDIT);
+        m_addAppDraftAdditionalInformation = editText(ID_ADDITIONAL_INFO_EDIT);
         m_restoreAddAppDraft = false;
         m_notice.clear();
         showScreen(Screen::GeneratePassword);

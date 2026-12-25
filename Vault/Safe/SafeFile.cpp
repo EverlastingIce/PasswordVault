@@ -376,6 +376,7 @@ namespace Safe
             Json app = Json::object();
             app["username"] = entry.username;
             app["password"] = entry.password;
+            app["additionalInformation"] = entry.additionalInformation;
             apps[appName] = std::move(app);
         }
 
@@ -410,6 +411,7 @@ namespace Safe
                 AppEntry entry;
                 entry.username = requireString(appValue, "username", context);
                 entry.password = requireString(appValue, "password", context);
+                entry.additionalInformation = requireString(appValue, "additionalInformation", context);
                 contents.apps.emplace(appName, std::move(entry));
             }
 

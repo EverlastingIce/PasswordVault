@@ -618,7 +618,8 @@ namespace Cli
 
             m_out << "App: " << appName << "\n";
             m_out << "Username: " << entry.username << "\n";
-            m_out << "Password: " << entry.password << "\n\n";
+            m_out << "Password: " << entry.password << "\n";
+            m_out << "Additional information: " << entry.additionalInformation << "\n\n";
             m_out << "0. Go back\n";
             m_out << "Choose an option: ";
 
@@ -792,10 +793,21 @@ namespace Cli
             }
         }
 
+        m_out << "\nEnter additional information for app [" << appName << "]: ";
+        m_out.flush();
+
+        std::string additionalInformation;
+        if (!std::getline(m_in, additionalInformation))
+        {
+            m_endOfInput = true;
+            return;
+        }
+        additionalInformation = Core::trim(additionalInformation);
+
         try
         {
             Safe::SafeContents updated = contents;
-            updated.apps[appName] = Safe::AppEntry{username, appPassword};
+            updated.apps[appName] = Safe::AppEntry{username, appPassword, additionalInformation};
             {
                 ProgressBar progress(m_out, "Encrypting safe");
                 Safe::SafeFile::save(safePath, updated, safePassword,

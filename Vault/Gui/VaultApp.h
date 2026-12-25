@@ -103,6 +103,7 @@ namespace Gui
         HWND addButton(std::string_view text, int id, int x, int y, int width, int height,
             bool defaultButton = false);
         HWND addEdit(int id, int x, int y, int width, int height, bool password = false);
+        HWND addMultilineEdit(int id, int x, int y, int width, int height, bool readOnly = false);
         HWND addNoticeLabel();
         std::string editText(int id) const;
         void setNotice(std::string_view text);
@@ -173,6 +174,7 @@ namespace Gui
         std::string m_addAppDraftUsername;
         std::string m_addAppDraftPassword;
         std::string m_addAppDraftConfirmation;
+        std::string m_addAppDraftAdditionalInformation;
         bool m_restoreAddAppDraft{false};
     };
 }

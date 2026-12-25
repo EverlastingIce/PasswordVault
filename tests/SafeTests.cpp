@@ -329,8 +329,8 @@ TEST_F(SafeTest, ListingSafeFilesInMissingDirectoryReturnsEmpty)
 TEST_F(SafeTest, EncryptsSafeFileAsVersionedEnvelopeWithoutPlaintext)
 {
     Safe::SafeContents contents = Safe::SafeFile::create();
-    contents.apps["GitHub"] = {"alice", "hunter2"};
-    contents.apps["Steam"] = {"bob", "s3cret"};
+    contents.apps["GitHub"] = {"alice", "hunter2", "Primary work account"};
+    contents.apps["Steam"] = {"bob", "s3cret", "Gaming account"};
 
     const std::string jsonText = Safe::SafeFile::encryptToJson(contents, "master-pass");
     const nlohmann::json document = nlohmann::json::parse(jsonText);
@@ -363,6 +363,8 @@ TEST_F(SafeTest, EncryptsSafeFileAsVersionedEnvelopeWithoutPlaintext)
     EXPECT_EQ(jsonText.find("hunter2"), std::string::npos);
     EXPECT_EQ(jsonText.find("Steam"), std::string::npos);
     EXPECT_EQ(jsonText.find("s3cret"), std::string::npos);
+    EXPECT_EQ(jsonText.find("Primary work account"), std::string::npos);
+    EXPECT_EQ(jsonText.find("Gaming account"), std::string::npos);
     EXPECT_EQ(jsonText.find("\"apps\""), std::string::npos);
 
     // Top-level order: version, kdf, cipher.
@@ -411,8 +413,8 @@ TEST_F(SafeTest, Argon2MatchesRfc9106Argon2idVector)
 TEST_F(SafeTest, EncryptDecryptRoundTrip)
 {
     Safe::SafeContents contents = Safe::SafeFile::create();
-    contents.apps["GitHub"] = {"alice", "hunter2"};
-    contents.apps["Steam"] = {"bob", "s3cret"};
+    contents.apps["GitHub"] = {"alice", "hunter2", "Primary work account"};
+    contents.apps["Steam"] = {"bob", "s3cret", "Gaming account"};
 
     std::vector<int> encryptProgress;
     const std::string jsonText = Safe::SafeFile::encryptToJson(contents, "master-pass",
@@ -437,10 +439,28 @@ TEST_F(SafeTest, EncryptDecryptRoundTrip)
     EXPECT_EQ(loaded, contents);
 }
 
+TEST_F(SafeTest, EncryptDecryptRoundTripWithAdditionalInformation)
+{
+    Safe::SafeContents contents = Safe::SafeFile::create();
+    contents.apps["GitHub"] = {"alice", "hunter2",
+        "Primary work account.\nRecovery codes are stored in the office safe."};
+
+    const std::string jsonText = Safe::SafeFile::encryptToJson(contents, "master-pass");
+    EXPECT_EQ(jsonText.find("Primary work account"), std::string::npos);
+    EXPECT_EQ(jsonText.find("Recovery codes"), std::string::npos);
+    EXPECT_EQ(jsonText.find("additionalInformation"), std::string::npos);
+
+    const Safe::SafeContents loaded = Safe::SafeFile::decryptFromJson(jsonText, "master-pass");
+    EXPECT_EQ(loaded, contents);
+    ASSERT_TRUE(loaded.apps.contains("GitHub"));
+    EXPECT_EQ(loaded.apps.at("GitHub").additionalInformation,
+        "Primary work account.\nRecovery codes are stored in the office safe.");
+}
+
 TEST_F(SafeTest, EncryptionUsesFreshSaltAndNonceEachTime)
 {
     Safe::SafeContents contents = Safe::SafeFile::create();
-    contents.apps["GitHub"] = {"alice", "hunter2"};
+    contents.apps["GitHub"] = {"alice", "hunter2", "Primary work account"};
 
     const std::string firstText = Safe::SafeFile::encryptToJson(contents, "master-pass");
     const std::string secondText = Safe::SafeFile::encryptToJson(contents, "master-pass");
@@ -457,7 +477,7 @@ TEST_F(SafeTest, EncryptionUsesFreshSaltAndNonceEachTime)
 TEST_F(SafeTest, RejectsWrongPassword)
 {
     Safe::SafeContents contents = Safe::SafeFile::create();
-    contents.apps["GitHub"] = {"alice", "hunter2"};
+    contents.apps["GitHub"] = {"alice", "hunter2", "Primary work account"};
 
     const std::string jsonText = Safe::SafeFile::encryptToJson(contents, "master-pass");
 
@@ -473,7 +493,7 @@ TEST_F(SafeTest, RejectsWrongPassword)
 TEST_F(SafeTest, RejectsTamperedEnvelope)
 {
     Safe::SafeContents contents = Safe::SafeFile::create();
-    contents.apps["GitHub"] = {"alice", "hunter2"};
+    contents.apps["GitHub"] = {"alice", "hunter2", "Primary work account"};
 
     const std::string jsonText = Safe::SafeFile::encryptToJson(contents, "master-pass");
     const nlohmann::json base = nlohmann::json::parse(jsonText);
@@ -518,7 +538,7 @@ TEST_F(SafeTest, SafeFileSaveAndLoadRoundTrip)
 {
     const fs::path filePath = m_appDir / "roundtrip.vt";
     Safe::SafeContents contents = Safe::SafeFile::create();
-    contents.apps["GitHub"] = {"alice", "hunter2"};
+    contents.apps["GitHub"] = {"alice", "hunter2", "Primary work account"};
 
     std::vector<int> saveProgress;
     bool fileExistsAtCompletion = false;

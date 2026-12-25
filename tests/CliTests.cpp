@@ -689,6 +689,7 @@ TEST_F(CliTest, OpenedSafeOffersAppListAndAddApp)
     const CliResult result = runCli(
         "2\n1\n2\n1\nvault-pass\n"
         "2\nGitHub\nalice\n1\napp-pass-123\napp-pass-123\n"
+        "Work account used for code hosting and package access.\n"
         "1\nbogus\n9\n1\nbogus\n0\n0\n"
         "0\n0\n0\n");
 
@@ -701,6 +702,8 @@ TEST_F(CliTest, OpenedSafeOffersAppListAndAddApp)
     EXPECT_NE(result.output.find("2. Add a new app"), std::string::npos);
     EXPECT_NE(result.output.find("Enter a password for app [GitHub]: "), std::string::npos);
     EXPECT_NE(result.output.find("Confirm the password for app [GitHub]: "), std::string::npos);
+    EXPECT_NE(result.output.find("Enter additional information for app [GitHub]: "),
+        std::string::npos);
     EXPECT_NE(result.output.find("Added app [GitHub] to safe [safe.vt]"), std::string::npos);
 
     // App list screen keeps the folder and safe names in the title and lists the app.
@@ -716,7 +719,13 @@ TEST_F(CliTest, OpenedSafeOffersAppListAndAddApp)
     const std::size_t appEntryPosition = result.output.find(appEntryTitle);
     ASSERT_NE(appEntryPosition, std::string::npos);
     EXPECT_NE(result.output.find("Username: alice", appEntryPosition), std::string::npos);
-    EXPECT_NE(result.output.find("Password: app-pass-123", appEntryPosition), std::string::npos);
+    const std::size_t passwordPosition = result.output.find("Password: app-pass-123", appEntryPosition);
+    ASSERT_NE(passwordPosition, std::string::npos);
+    const std::size_t informationPosition = result.output.find(
+        "Additional information: Work account used for code hosting and package access.",
+        appEntryPosition);
+    ASSERT_NE(informationPosition, std::string::npos);
+    EXPECT_LT(passwordPosition, informationPosition);
     const std::size_t appEntryEnd = result.output.find("Choose an option: ", appEntryPosition);
     ASSERT_NE(appEntryEnd, std::string::npos);
     const std::string appEntryBlock = result.output.substr(appEntryPosition, appEntryEnd - appEntryPosition);
@@ -736,12 +745,15 @@ TEST_F(CliTest, OpenedSafeOffersAppListAndAddApp)
     ASSERT_TRUE(contents.apps.contains("GitHub"));
     EXPECT_EQ(contents.apps.at("GitHub").username, "alice");
     EXPECT_EQ(contents.apps.at("GitHub").password, "app-pass-123");
+    EXPECT_EQ(contents.apps.at("GitHub").additionalInformation,
+        "Work account used for code hosting and package access.");
 
     // The added credentials are saved encrypted, not in plaintext.
     std::ifstream in(m_appDir / "Work" / "safe.vt", std::ios::binary);
     const std::string fileText((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     EXPECT_EQ(fileText.find("app-pass-123"), std::string::npos);
     EXPECT_EQ(fileText.find("alice"), std::string::npos);
+    EXPECT_EQ(fileText.find("Work account used"), std::string::npos);
 }
 
 TEST_F(CliTest, CheckingEmptyAppListShowsNotice)
@@ -761,7 +773,7 @@ TEST_F(CliTest, AddingAppRejectsEmptyOrDuplicateFields)
 {
     Safe::Safe work{m_appDir, "Work"};
     Safe::SafeContents initial;
-    initial.apps["GitHub"] = {"alice", "hunter2"};
+    initial.apps["GitHub"] = {"alice", "hunter2", "Existing account"};
     Safe::SafeFile::save(work.vaultDir() / "safe.vt", initial, "vault-pass");
 
     const CliResult result = runCli(
@@ -781,7 +793,28 @@ TEST_F(CliTest, AddingAppRejectsEmptyOrDuplicateFields)
 
     const Safe::SafeContents contents = Safe::SafeFile::load(m_appDir / "Work" / "safe.vt", "vault-pass");
     EXPECT_EQ(contents.apps.size(), 1u);
-    EXPECT_EQ(contents.apps.at("GitHub"), (Safe::AppEntry{"alice", "hunter2"}));
+    EXPECT_EQ(contents.apps.at("GitHub"), (Safe::AppEntry{"alice", "hunter2", "Existing account"}));
+}
+
+TEST_F(CliTest, AddingAppAllowsEmptyAdditionalInformation)
+{
+    Safe::Safe work{m_appDir, "Work"};
+    work.createNewSafeFile("safe.vt", "vault-pass");
+
+    const CliResult result = runCli(
+        "2\n1\n2\n1\nvault-pass\n"
+        "2\nGitHub\nalice\n1\napp-pass-123\napp-pass-123\n\n"
+        "1\n1\n0\n0\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("Enter additional information for app [GitHub]: "),
+        std::string::npos);
+    EXPECT_NE(result.output.find("Added app [GitHub] to safe [safe.vt]"), std::string::npos);
+    EXPECT_NE(result.output.find("Additional information: \n"), std::string::npos);
+
+    const Safe::SafeContents contents = Safe::SafeFile::load(m_appDir / "Work" / "safe.vt", "vault-pass");
+    ASSERT_EQ(contents.apps.size(), 1u);
+    EXPECT_EQ(contents.apps.at("GitHub"), (Safe::AppEntry{"alice", "app-pass-123", ""}));
 }
 
 TEST_F(CliTest, MismatchedAppPasswordsAskToRetryAndSucceed)
@@ -792,6 +825,7 @@ TEST_F(CliTest, MismatchedAppPasswordsAskToRetryAndSucceed)
     const CliResult result = runCli(
         "2\n1\n2\n1\nvault-pass\n"
         "2\nGitHub\nalice\n1\nfirst-pass\nsecond-pass\ny\ncorrect-pass\ncorrect-pass\n"
+        "Recovery codes are kept in the desk drawer.\n"
         "0\n0\n0\n");
 
     EXPECT_EQ(result.exitCode, 0);
@@ -808,7 +842,8 @@ TEST_F(CliTest, MismatchedAppPasswordsAskToRetryAndSucceed)
 
     const Safe::SafeContents contents = Safe::SafeFile::load(m_appDir / "Work" / "safe.vt", "vault-pass");
     ASSERT_EQ(contents.apps.size(), 1u);
-    EXPECT_EQ(contents.apps.at("GitHub"), (Safe::AppEntry{"alice", "correct-pass"}));
+    EXPECT_EQ(contents.apps.at("GitHub"),
+        (Safe::AppEntry{"alice", "correct-pass", "Recovery codes are kept in the desk drawer."}));
 }
 
 TEST_F(CliTest, MismatchedAppPasswordsDecliningRetryDoesNotAddApp)
@@ -840,9 +875,9 @@ TEST_F(CliTest, GeneratedPasswordsMatchSelectedDifficulty)
 
     const CliResult result = runCli(
         "2\n1\n2\n1\nvault-pass\n"
-        "2\nGenWeak\nalice\n2\n1\ny\n"
-        "2\nGenMedium\nbob\n2\n2\ny\n"
-        "2\nGenStrong\ncarol\n2\n3\ny\n"
+        "2\nGenWeak\nalice\n2\n1\ny\nWeak app info\n"
+        "2\nGenMedium\nbob\n2\n2\ny\nMedium app info\n"
+        "2\nGenStrong\ncarol\n2\n3\ny\nStrong app info\n"
         "0\n0\n0\n");
 
     EXPECT_EQ(result.exitCode, 0);
@@ -858,8 +893,11 @@ TEST_F(CliTest, GeneratedPasswordsMatchSelectedDifficulty)
     const Safe::SafeContents contents = Safe::SafeFile::load(m_appDir / "Work" / "safe.vt", "vault-pass");
     ASSERT_EQ(contents.apps.size(), 3u);
     EXPECT_EQ(contents.apps.at("GenWeak").username, "alice");
+    EXPECT_EQ(contents.apps.at("GenWeak").additionalInformation, "Weak app info");
     EXPECT_EQ(contents.apps.at("GenMedium").username, "bob");
+    EXPECT_EQ(contents.apps.at("GenMedium").additionalInformation, "Medium app info");
     EXPECT_EQ(contents.apps.at("GenStrong").username, "carol");
+    EXPECT_EQ(contents.apps.at("GenStrong").additionalInformation, "Strong app info");
 
     const std::string weak = contents.apps.at("GenWeak").password;
     const Core::PasswordStrength weakStrength = Core::evaluatePasswordStrength(weak);
@@ -899,7 +937,7 @@ TEST_F(CliTest, GeneratedPasswordCanBeRejectedAndRegenerated)
 
     const CliResult result = runCli(
         "2\n1\n2\n1\nvault-pass\n"
-        "2\nGenRetry\nalice\n2\n1\nmaybe\nn\n3\ny\n"
+        "2\nGenRetry\nalice\n2\n1\nmaybe\nn\n3\ny\nStrong retry note\n"
         "0\n0\n0\n");
 
     EXPECT_EQ(result.exitCode, 0);
@@ -911,6 +949,7 @@ TEST_F(CliTest, GeneratedPasswordCanBeRejectedAndRegenerated)
 
     const Safe::SafeContents contents = Safe::SafeFile::load(m_appDir / "Work" / "safe.vt", "vault-pass");
     ASSERT_EQ(contents.apps.size(), 1u);
+    EXPECT_EQ(contents.apps.at("GenRetry").additionalInformation, "Strong retry note");
     const std::string saved = contents.apps.at("GenRetry").password;
     const Core::PasswordStrength strength = Core::evaluatePasswordStrength(saved);
     EXPECT_EQ(saved.size(), 16u);

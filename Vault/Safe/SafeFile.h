@@ -14,6 +14,7 @@ namespace Safe
     {
         std::string username{};
         std::string password{};
+        std::string additionalInformation{};
 
         bool operator==(const AppEntry&) const = default;
     };
