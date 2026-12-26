@@ -95,8 +95,10 @@ namespace Gui
 
         m_lengthStrengthCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
         y += 20;
-        m_contentStrengthCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
-        y += 30;
+        m_contentStrengthCtrl = addContentStrengthLabel(MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
+        y += 20;
+        m_caseStrengthCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
+        y += 28;
 
         addLabel("Confirm the password for the new safe:", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 22);
         addEdit(ID_CONFIRM_EDIT, MARGIN, y + 24, 420, FIELD_HEIGHT, true);
@@ -264,13 +266,13 @@ namespace Gui
                 SendMessageW(nameEdit, EM_SETREADONLY, TRUE, 0);
             }
             setEditText(ID_NAME_EDIT, m_currentAppName);
-            y += 50;
+            y += 46;
         }
         else
         {
             addLabel("Enter a name for the new app:", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
             m_initialFocus = addEdit(ID_NAME_EDIT, MARGIN, y + 20, 420, 24);
-            y += 50;
+            y += 46;
         }
 
         const std::string appDescription = editing
@@ -283,7 +285,7 @@ namespace Gui
         {
             m_initialFocus = usernameEdit;
         }
-        y += 50;
+        y += 46;
 
         addLabel("Enter a password for " + appDescription + ":", MARGIN, y,
             CLIENT_WIDTH - 2 * MARGIN, 20);
@@ -291,21 +293,23 @@ namespace Gui
         constexpr int GENERATE_BUTTON_WIDTH{200};
         addButton("Generate new password", ID_GENERATE_PASSWORD, MARGIN + 420 + 12, y + 16,
             GENERATE_BUTTON_WIDTH, BUTTON_HEIGHT);
-        y += 50;
+        y += 48;
 
         m_lengthStrengthCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 16);
         y += 16;
-        m_contentStrengthCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 16);
-        y += 20;
+        m_contentStrengthCtrl = addContentStrengthLabel(MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 16);
+        y += 16;
+        m_caseStrengthCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 16);
+        y += 18;
 
         addLabel("Confirm the password for " + appDescription + ":", MARGIN, y,
             CLIENT_WIDTH - 2 * MARGIN, 20);
         addEdit(ID_CONFIRM_EDIT, MARGIN, y + 20, 420, 24, true);
-        y += 50;
+        y += 48;
 
         addLabel("Additional information:", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
-        addMultilineEdit(ID_ADDITIONAL_INFO_EDIT, MARGIN, y + 20, CLIENT_WIDTH - 2 * MARGIN, 52);
-        y += 74;
+        addMultilineEdit(ID_ADDITIONAL_INFO_EDIT, MARGIN, y + 20, CLIENT_WIDTH - 2 * MARGIN, 48);
+        y += 70;
 
         const HWND confirmButton = addButton(editing ? "Save changes" : "Add app", ID_CONFIRM,
             centeredX(150), y, 150, BUTTON_HEIGHT, true);
@@ -368,7 +372,9 @@ namespace Gui
 
         m_lengthStrengthCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
         y += 20;
-        m_contentStrengthCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
+        m_contentStrengthCtrl = addContentStrengthLabel(MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
+        y += 20;
+        m_caseStrengthCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
         y += 30;
 
         const HWND acceptButton = addButton("Accept password", ID_ACCEPT_GENERATED,
