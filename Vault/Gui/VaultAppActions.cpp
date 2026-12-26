@@ -1,5 +1,6 @@
 #include "VaultApp.h"
 
+#include <charconv>
 #include <cstring>
 #include <exception>
 #include <string>
@@ -406,6 +407,28 @@ namespace Gui
         m_appDraftConfirmation = editText(ID_CONFIRM_EDIT);
         m_appDraftAdditionalInformation = editText(ID_ADDITIONAL_INFO_EDIT);
         m_restoreAppDraft = false;
+        m_generatorTab = GeneratorTab::Simple;
+        m_generatorOptions = {};
+        m_generatorLengthInput = std::to_string(Core::DEFAULT_GENERATED_PASSWORD_LENGTH);
+        m_generatorPreview.clear();
+        m_notice.clear();
+        showScreen(Screen::GeneratePassword);
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::switchGeneratorTab(GeneratorTab tab)
+    {
+        if (m_generatorTab == tab || m_screen != Screen::GeneratePassword)
+        {
+            return;
+        }
+
+        m_generatorPreview = editText(ID_GENERATED_PASSWORD_EDIT);
+        if (m_generatorTab == GeneratorTab::Complex)
+        {
+            m_generatorLengthInput = editText(ID_GENERATOR_LENGTH_EDIT);
+        }
+        m_generatorTab = tab;
         m_notice.clear();
         showScreen(Screen::GeneratePassword);
     }
@@ -423,6 +446,48 @@ namespace Gui
             setNotice(std::string("Could not generate password: ") + error.what());
             return;
         }
+        setNotice({});
+        setEditText(ID_GENERATED_PASSWORD_EDIT, generated);
+        if (HWND edit = GetDlgItem(m_hwnd, ID_GENERATED_PASSWORD_EDIT))
+        {
+            SendMessageW(edit, EM_SETSEL, static_cast<WPARAM>(generated.size()),
+                static_cast<LPARAM>(generated.size()));
+            SetFocus(edit);
+        }
+        updateGeneratedPasswordDisplay();
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::generateComplexPassword()
+    {
+        const std::string lengthText = Core::trim(editText(ID_GENERATOR_LENGTH_EDIT));
+        const char* begin = lengthText.data();
+        const char* end = lengthText.data() + lengthText.size();
+        int parsedLength = 0;
+        const auto [pointer, errorCode] = std::from_chars(begin, end, parsedLength);
+        if (lengthText.empty() || errorCode != std::errc{} || pointer != end ||
+            parsedLength < static_cast<int>(Core::MIN_GENERATED_PASSWORD_LENGTH) ||
+            parsedLength > static_cast<int>(Core::MAX_GENERATED_PASSWORD_LENGTH))
+        {
+            setNotice("Enter a password length between " +
+                std::to_string(Core::MIN_GENERATED_PASSWORD_LENGTH) + " and " +
+                std::to_string(Core::MAX_GENERATED_PASSWORD_LENGTH) + ".");
+            return;
+        }
+
+        Core::PasswordGenerationOptions options = m_generatorOptions;
+        options.length = static_cast<std::size_t>(parsedLength);
+        std::string generated;
+        try
+        {
+            generated = Core::generatePassword(options);
+        }
+        catch (const std::exception& error)
+        {
+            setNotice(std::string("Could not generate password: ") + error.what());
+            return;
+        }
+        m_generatorOptions = options;
         setNotice({});
         setEditText(ID_GENERATED_PASSWORD_EDIT, generated);
         if (HWND edit = GetDlgItem(m_hwnd, ID_GENERATED_PASSWORD_EDIT))

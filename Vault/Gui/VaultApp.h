@@ -16,6 +16,7 @@
 #endif
 #include <windows.h>
 
+#include "PasswordGenerator.h"
 #include "PasswordPattern.h"
 #include "PasswordStrength.h"
 #include "SafeFile.h"
@@ -56,6 +57,12 @@ namespace Gui
         {
             Add,
             Edit
+        };
+
+        enum class GeneratorTab
+        {
+            Simple,
+            Complex
         };
 
         struct WorkerResult
@@ -144,7 +151,9 @@ namespace Gui
         void openEditApp();
         void updateApp();
         void openPasswordGenerator();
+        void switchGeneratorTab(GeneratorTab tab);
         void generateNewPassword(Core::StrengthLevel difficulty);
+        void generateComplexPassword();
         void acceptGeneratedPassword();
         void copyAppField(bool password);
 
@@ -192,5 +201,9 @@ namespace Gui
         std::string m_appDraftConfirmation;
         std::string m_appDraftAdditionalInformation;
         bool m_restoreAppDraft{false};
+        GeneratorTab m_generatorTab{GeneratorTab::Simple};
+        Core::PasswordGenerationOptions m_generatorOptions;
+        std::string m_generatorLengthInput{"16"};
+        std::string m_generatorPreview;
     };
 }

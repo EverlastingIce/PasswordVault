@@ -31,7 +31,10 @@ namespace Gui
         const StaticControlPaintState& state);
 
     [[nodiscard]] LRESULT drawOwnerDrawnButton(const DRAWITEMSTRUCT& item, bool darkMode,
-        bool keyboardNavigation, bool primary, HBRUSH windowBrush);
+        bool keyboardNavigation, bool primary, HBRUSH windowBrush, bool tabSelected = false);
+
+    [[nodiscard]] LRESULT drawCheckboxButton(const DRAWITEMSTRUCT& item, bool checked,
+        bool darkMode, bool keyboardNavigation, HBRUSH windowBrush);
 
     [[nodiscard]] LRESULT drawContentStrength(const DRAWITEMSTRUCT& item,
         const Core::PasswordStrength& strength, bool darkMode, HBRUSH windowBrush);

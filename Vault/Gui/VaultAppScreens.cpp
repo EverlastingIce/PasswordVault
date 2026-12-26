@@ -349,39 +349,83 @@ namespace Gui
         addNavigation();
         addNoticeLabel();
 
-        int y = CONTENT_TOP;
+        constexpr int TAB_WIDTH{180};
+        constexpr int TAB_GAP{8};
+        constexpr int TAB_HEIGHT{32};
+        const int tabsX = centeredX(TAB_WIDTH * 2 + TAB_GAP);
+        addButton("Simple", ID_GENERATOR_TAB_SIMPLE, tabsX, CONTENT_TOP, TAB_WIDTH, TAB_HEIGHT);
+        addButton("Complex", ID_GENERATOR_TAB_COMPLEX, tabsX + TAB_WIDTH + TAB_GAP,
+            CONTENT_TOP, TAB_WIDTH, TAB_HEIGHT);
+
+        int y = CONTENT_TOP + 36;
         const std::string appName = Core::trim(m_appDraftName);
-        const std::string instruction = appName.empty()
-            ? "Choose a difficulty for the new app password:"
-            : "Choose a difficulty for app [" + appName + "]:";
-        addLabel(instruction, MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 22);
-        y += 26;
+        if (m_generatorTab == GeneratorTab::Simple)
+        {
+            const std::string instruction = appName.empty()
+                ? "Choose a difficulty for the new app password:"
+                : "Choose a difficulty for app [" + appName + "]:";
+            addLabel(instruction, MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
+            y += 24;
 
-        const int buttonX = centeredX(420);
-        m_initialFocus = addButton(Core::passwordDifficultyLabel(Core::StrengthLevel::Weak),
-            ID_DIFFICULTY_WEAK, buttonX, y, 420, BUTTON_HEIGHT);
-        y += BUTTON_SPACING;
-        addButton(Core::passwordDifficultyLabel(Core::StrengthLevel::Medium),
-            ID_DIFFICULTY_MEDIUM, buttonX, y, 420, BUTTON_HEIGHT);
-        y += BUTTON_SPACING;
-        addButton(Core::passwordDifficultyLabel(Core::StrengthLevel::Strong),
-            ID_DIFFICULTY_STRONG, buttonX, y, 420, BUTTON_HEIGHT);
-        y += BUTTON_SPACING;
+            const int buttonX = centeredX(420);
+            m_initialFocus = addButton(Core::passwordDifficultyLabel(Core::StrengthLevel::Weak),
+                ID_DIFFICULTY_WEAK, buttonX, y, 420, BUTTON_HEIGHT);
+            y += 36;
+            addButton(Core::passwordDifficultyLabel(Core::StrengthLevel::Medium),
+                ID_DIFFICULTY_MEDIUM, buttonX, y, 420, BUTTON_HEIGHT);
+            y += 36;
+            addButton(Core::passwordDifficultyLabel(Core::StrengthLevel::Strong),
+                ID_DIFFICULTY_STRONG, buttonX, y, 420, BUTTON_HEIGHT);
+        }
+        else
+        {
+            addLabel("Password length (1-128):", MARGIN, y + 2, 180, 22);
+            m_initialFocus = addEdit(ID_GENERATOR_LENGTH_EDIT, MARGIN + 180, y, 80,
+                FIELD_HEIGHT);
+            if (HWND lengthEdit = GetDlgItem(m_hwnd, ID_GENERATOR_LENGTH_EDIT))
+            {
+                SendMessageW(lengthEdit, EM_SETLIMITTEXT, 4, 0);
+            }
+            setEditText(ID_GENERATOR_LENGTH_EDIT, m_generatorLengthInput);
+            addLabel("At least one per selected type.", MARGIN + 272, y + 2,
+                CLIENT_WIDTH - MARGIN - (MARGIN + 272), 22);
+            y += 34;
 
+            addLabel("Characters to include:", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
+            y += 24;
+
+            constexpr int CHECKBOX_WIDTH{152};
+            constexpr int CHECKBOX_GAP{8};
+            constexpr int CHECKBOX_HEIGHT{28};
+            addButton("Lowercase letters", ID_GENERATOR_LOWERCASE,
+                MARGIN, y, CHECKBOX_WIDTH, CHECKBOX_HEIGHT);
+            addButton("Uppercase letters", ID_GENERATOR_UPPERCASE,
+                MARGIN + (CHECKBOX_WIDTH + CHECKBOX_GAP), y, CHECKBOX_WIDTH, CHECKBOX_HEIGHT);
+            addButton("Numbers", ID_GENERATOR_NUMBERS,
+                MARGIN + 2 * (CHECKBOX_WIDTH + CHECKBOX_GAP), y, CHECKBOX_WIDTH, CHECKBOX_HEIGHT);
+            addButton("Symbols", ID_GENERATOR_SYMBOLS,
+                MARGIN + 3 * (CHECKBOX_WIDTH + CHECKBOX_GAP), y, CHECKBOX_WIDTH, CHECKBOX_HEIGHT);
+            y += 40;
+
+            addButton("Generate password", ID_GENERATOR_GENERATE, centeredX(220), y, 220,
+                BUTTON_HEIGHT);
+        }
+
+        y = CONTENT_TOP + 170;
         addLabel("Generated password (you can edit it):", MARGIN, y,
-            CLIENT_WIDTH - 2 * MARGIN, 22);
-        y += 22;
+            CLIENT_WIDTH - 2 * MARGIN, 20);
+        y += 20;
         addEdit(ID_GENERATED_PASSWORD_EDIT, MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, FIELD_HEIGHT);
         y += 28;
 
-        m_lengthStrengthCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
+        m_lengthStrengthCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 18);
+        y += 18;
+        m_contentStrengthCtrl = addContentStrengthLabel(MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 18);
+        y += 18;
+        m_caseStrengthCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 18);
+        y += 18;
+        m_patternWarningCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 18);
         y += 20;
-        m_contentStrengthCtrl = addContentStrengthLabel(MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
-        y += 20;
-        m_caseStrengthCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
-        y += 20;
-        m_patternWarningCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
-        y += 24;
 
         const HWND acceptButton = addButton("Accept password", ID_ACCEPT_GENERATED,
             centeredX(220), y, 220, BUTTON_HEIGHT, true);
@@ -389,8 +433,14 @@ namespace Gui
         {
             EnableWindow(acceptButton, FALSE);
         }
-        addLabel("Select a difficulty to generate; edit the password above if needed.",
-            MARGIN, y + 38, CLIENT_WIDTH - 2 * MARGIN, 22);
+        const std::string hint = m_generatorTab == GeneratorTab::Simple
+            ? "Select a difficulty to generate; edit the password above if needed."
+            : "Choose character types and length, then generate; edit the password above if needed.";
+        addLabel(hint, MARGIN, y + 36, CLIENT_WIDTH - 2 * MARGIN, 20);
+        if (!m_generatorPreview.empty())
+        {
+            setEditText(ID_GENERATED_PASSWORD_EDIT, m_generatorPreview);
+        }
         updateGeneratedPasswordDisplay();
     }
 }

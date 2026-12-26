@@ -1013,6 +1013,7 @@ namespace Cli
             m_out << "  1. " << Core::passwordDifficultyLabel(Core::StrengthLevel::Weak) << "\n";
             m_out << "  2. " << Core::passwordDifficultyLabel(Core::StrengthLevel::Medium) << "\n";
             m_out << "  3. " << Core::passwordDifficultyLabel(Core::StrengthLevel::Strong) << "\n";
+            m_out << "  4. Complex generation (choose length and character types)\n";
             m_out << "Choose a difficulty: ";
 
             int rawChoice = static_cast<int>(DifficultyChoice::Invalid);
@@ -1023,7 +1024,7 @@ namespace Cli
             }
             if (status == InputStatus::Invalid ||
                 rawChoice < static_cast<int>(DifficultyChoice::GoBack) ||
-                rawChoice > static_cast<int>(DifficultyChoice::Strong))
+                rawChoice > static_cast<int>(DifficultyChoice::Complex))
             {
                 m_out << "Invalid option. Please choose a number from the menu.\n";
                 continue;
@@ -1034,6 +1035,19 @@ namespace Cli
             {
             case DifficultyChoice::GoBack:
                 return false;
+            case DifficultyChoice::Complex:
+            {
+                const ComplexGeneratorResult result = promptComplexGeneratedPassword(appName, password);
+                if (result == ComplexGeneratorResult::Accepted)
+                {
+                    return true;
+                }
+                if (result == ComplexGeneratorResult::EndOfInput)
+                {
+                    return false;
+                }
+                continue;
+            }
             case DifficultyChoice::Weak:
                 difficulty = Core::StrengthLevel::Weak;
                 break;
@@ -1058,38 +1072,154 @@ namespace Cli
                 continue;
             }
 
-            const Core::PasswordStrength strength = Core::evaluatePasswordStrength(generated);
-            const Core::PasswordPatternResult patterns = Core::checkPasswordPatterns(generated);
-            m_out << "\nGenerated password: " << generated << "\n";
-            m_out << formatLengthStrength(strength) << "\n";
-            m_out << formatContentStrength(strength) << "\n";
-            m_out << formatCaseStrength(strength) << "\n";
-            m_out << formatPatternWarning(patterns) << "\n";
-
-            for (;;)
+            const GeneratedPasswordDecision decision = confirmGeneratedPassword(generated, password);
+            if (decision == GeneratedPasswordDecision::Accept)
             {
-                m_out << "Accept this password? (y/n): ";
-                m_out.flush();
+                return true;
+            }
+            if (decision == GeneratedPasswordDecision::EndOfInput)
+            {
+                return false;
+            }
+        }
+    }
 
-                std::string answer;
-                if (!std::getline(m_in, answer))
+    ////////////////////////////////////////////////////////////////////////////////
+    Cli::GeneratedPasswordDecision Cli::confirmGeneratedPassword(const std::string& generated,
+        std::string& password)
+    {
+        const Core::PasswordStrength strength = Core::evaluatePasswordStrength(generated);
+        const Core::PasswordPatternResult patterns = Core::checkPasswordPatterns(generated);
+        m_out << "\nGenerated password: " << generated << "\n";
+        m_out << formatLengthStrength(strength) << "\n";
+        m_out << formatContentStrength(strength) << "\n";
+        m_out << formatCaseStrength(strength) << "\n";
+        m_out << formatPatternWarning(patterns) << "\n";
+
+        for (;;)
+        {
+            m_out << "Accept this password? (y/n): ";
+            m_out.flush();
+
+            std::string answer;
+            if (!std::getline(m_in, answer))
+            {
+                m_endOfInput = true;
+                return GeneratedPasswordDecision::EndOfInput;
+            }
+
+            answer = normalizedAnswer(answer);
+            if (answer == "y" || answer == "yes")
+            {
+                password = generated;
+                return GeneratedPasswordDecision::Accept;
+            }
+            if (answer == "n" || answer == "no" || answer.empty())
+            {
+                return GeneratedPasswordDecision::Reject;
+            }
+
+            m_out << "Please answer yes or no.\n";
+        }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    Cli::ComplexGeneratorResult Cli::promptComplexGeneratedPassword(const std::string& appName,
+        std::string& password)
+    {
+        Core::PasswordGenerationOptions options;
+        for (;;)
+        {
+            m_out << "\nComplex password generation for app [" << appName << "]:\n";
+            m_out << "  0. Go back\n";
+            m_out << "  1. Lowercase letters [" << (options.includeLowercase ? "on" : "off") << "]\n";
+            m_out << "  2. Uppercase letters [" << (options.includeUppercase ? "on" : "off") << "]\n";
+            m_out << "  3. Numbers [" << (options.includeNumbers ? "on" : "off") << "]\n";
+            m_out << "  4. Symbols [" << (options.includeSymbols ? "on" : "off") << "]\n";
+            m_out << "  5. Password length: " << options.length << "\n";
+            m_out << "  6. Generate password\n";
+            m_out << "Choose an option: ";
+
+            int rawChoice = static_cast<int>(ComplexOptionChoice::Invalid);
+            const InputStatus status = readNumber(rawChoice);
+            if (status == InputStatus::EndOfInput)
+            {
+                return ComplexGeneratorResult::EndOfInput;
+            }
+            if (status == InputStatus::Invalid ||
+                rawChoice < static_cast<int>(ComplexOptionChoice::GoBack) ||
+                rawChoice > static_cast<int>(ComplexOptionChoice::Generate))
+            {
+                m_out << "Invalid option. Please choose a number from the menu.\n";
+                continue;
+            }
+
+            switch (static_cast<ComplexOptionChoice>(rawChoice))
+            {
+            case ComplexOptionChoice::GoBack:
+                return ComplexGeneratorResult::Back;
+            case ComplexOptionChoice::ToggleLowercase:
+                options.includeLowercase = !options.includeLowercase;
+                break;
+            case ComplexOptionChoice::ToggleUppercase:
+                options.includeUppercase = !options.includeUppercase;
+                break;
+            case ComplexOptionChoice::ToggleNumbers:
+                options.includeNumbers = !options.includeNumbers;
+                break;
+            case ComplexOptionChoice::ToggleSymbols:
+                options.includeSymbols = !options.includeSymbols;
+                break;
+            case ComplexOptionChoice::SetLength:
+            {
+                m_out << "Enter the password length ("
+                      << Core::MIN_GENERATED_PASSWORD_LENGTH << '-'
+                      << Core::MAX_GENERATED_PASSWORD_LENGTH << "): ";
+                int length = 0;
+                const InputStatus lengthStatus = readNumber(length);
+                if (lengthStatus == InputStatus::EndOfInput)
                 {
-                    m_endOfInput = true;
-                    return false;
+                    return ComplexGeneratorResult::EndOfInput;
+                }
+                if (lengthStatus == InputStatus::Invalid ||
+                    length < static_cast<int>(Core::MIN_GENERATED_PASSWORD_LENGTH) ||
+                    length > static_cast<int>(Core::MAX_GENERATED_PASSWORD_LENGTH))
+                {
+                    m_out << "Invalid length. Please enter a number between "
+                          << Core::MIN_GENERATED_PASSWORD_LENGTH << " and "
+                          << Core::MAX_GENERATED_PASSWORD_LENGTH << ".\n";
+                    continue;
+                }
+                options.length = static_cast<std::size_t>(length);
+                break;
+            }
+            case ComplexOptionChoice::Generate:
+            {
+                std::string generated;
+                try
+                {
+                    generated = Core::generatePassword(options);
+                }
+                catch (const std::exception& error)
+                {
+                    m_out << "Could not generate password: " << error.what() << "\n";
+                    continue;
                 }
 
-                answer = normalizedAnswer(answer);
-                if (answer == "y" || answer == "yes")
+                const GeneratedPasswordDecision decision =
+                    confirmGeneratedPassword(generated, password);
+                if (decision == GeneratedPasswordDecision::Accept)
                 {
-                    password = std::move(generated);
-                    return true;
+                    return ComplexGeneratorResult::Accepted;
                 }
-                if (answer == "n" || answer == "no" || answer.empty())
+                if (decision == GeneratedPasswordDecision::EndOfInput)
                 {
-                    break;
+                    return ComplexGeneratorResult::EndOfInput;
                 }
-
-                m_out << "Please answer yes or no.\n";
+                continue;
+            }
+            case ComplexOptionChoice::Invalid:
+                continue;
             }
         }
     }

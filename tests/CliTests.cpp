@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -1147,6 +1148,75 @@ TEST_F(CliTest, GeneratedPasswordsMatchSelectedDifficulty)
     EXPECT_NE(result.output.find("Generated password: " + strong), std::string::npos);
     EXPECT_EQ(countOccurrences(result.output,
         "Case: \x1b[32mStrong\x1b[0m (uppercase and lowercase)"), 2u);
+}
+
+TEST_F(CliTest, ComplexGenerationUsesCustomLengthAndCharacterTypes)
+{
+    Safe::Safe work{m_appDir, "Work"};
+    work.createNewSafeFile("safe.vt", "vault-pass");
+
+    const CliResult result = runCli(
+        "2\n1\n2\n1\nvault-pass\n"
+        "2\nGenComplex\nalice\n2\n4\n"
+        "9\n"
+        "5\nabc\n"
+        "5\n0\n"
+        "1\n2\n3\n4\n"
+        "5\n12\n"
+        "6\n"
+        "1\n3\n"
+        "6\nn\n"
+        "6\ny\n"
+        "Complex app info\n"
+        "0\n0\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.output.find("4. Complex generation (choose length and character types)"),
+        std::string::npos);
+    EXPECT_NE(result.output.find("Complex password generation for app [GenComplex]:"),
+        std::string::npos);
+    EXPECT_EQ(countOccurrences(result.output, "Invalid option. Please choose a number from the menu."), 1u);
+    EXPECT_EQ(countOccurrences(result.output,
+        "Invalid length. Please enter a number between 1 and 128."), 2u);
+    EXPECT_NE(result.output.find("Could not generate password: Select at least one character type."),
+        std::string::npos);
+    EXPECT_NE(result.output.find("1. Lowercase letters [off]"), std::string::npos);
+    EXPECT_NE(result.output.find("1. Lowercase letters [on]"), std::string::npos);
+    EXPECT_NE(result.output.find("3. Numbers [on]"), std::string::npos);
+    EXPECT_NE(result.output.find("2. Uppercase letters [off]"), std::string::npos);
+    EXPECT_NE(result.output.find("4. Symbols [off]"), std::string::npos);
+    EXPECT_NE(result.output.find("5. Password length: 12"), std::string::npos);
+    EXPECT_EQ(countOccurrences(result.output, "Generated password: "), 2u);
+    EXPECT_EQ(countOccurrences(result.output, "Accept this password? (y/n): "), 2u);
+    EXPECT_NE(result.output.find("Added app [GenComplex] to safe [safe.vt]"), std::string::npos);
+
+    const Safe::SafeContents contents = Safe::SafeFile::load(m_appDir / "Work" / "safe.vt", "vault-pass");
+    ASSERT_EQ(contents.apps.size(), 1u);
+    const Safe::AppEntry& entry = contents.apps.at("GenComplex");
+    EXPECT_EQ(entry.username, "alice");
+    EXPECT_EQ(entry.additionalInformation, "Complex app info");
+    const Core::PasswordStrength strength = Core::evaluatePasswordStrength(entry.password);
+    EXPECT_EQ(entry.password.size(), 12u);
+    EXPECT_EQ(strength.lengthLevel, Core::StrengthLevel::Medium);
+    EXPECT_EQ(strength.contentLevel, Core::StrengthLevel::Medium);
+    EXPECT_EQ(strength.caseLevel, Core::StrengthLevel::Weak);
+    EXPECT_TRUE(strength.hasLowercase);
+    EXPECT_FALSE(strength.hasUppercase);
+    EXPECT_TRUE(strength.hasNumbers);
+    EXPECT_FALSE(strength.hasSymbols);
+    for (const char character : entry.password)
+    {
+        const unsigned char byte = static_cast<unsigned char>(character);
+        EXPECT_TRUE(std::islower(byte) != 0 || std::isdigit(byte) != 0);
+    }
+    EXPECT_NE(result.output.find("Generated password: " + entry.password), std::string::npos);
+    EXPECT_NE(result.output.find("Length: \x1b[33mMedium\x1b[0m (12 characters)"),
+        std::string::npos);
+    EXPECT_NE(result.output.find("Content: \x1b[33mMedium\x1b[0m (\x1b[32mletters\x1b[0m, "
+        "\x1b[32mnumbers\x1b[0m, \x1b[31msymbols\x1b[0m)"), std::string::npos);
+    EXPECT_NE(result.output.find("Case: \x1b[31mWeak\x1b[0m (lowercase only)"),
+        std::string::npos);
+    EXPECT_EQ(countOccurrences(result.output, "Pattern: None"), 2u);
 }
 
 TEST_F(CliTest, GeneratedPasswordCanBeRejectedAndRegenerated)

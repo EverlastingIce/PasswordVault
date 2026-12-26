@@ -2,6 +2,7 @@
 
 #include <cctype>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -371,6 +372,115 @@ TEST(PasswordGeneratorTest, GeneratedPasswordsHaveNoPatternWarnings)
             const std::string password = Core::generatePassword(difficulty);
             EXPECT_FALSE(Core::checkPasswordPatterns(password).hasWarnings()) << password;
         }
+    }
+}
+
+TEST(PasswordGeneratorTest, ComplexGenerationUsesRequestedLengthAndCharacterTypes)
+{
+    Core::PasswordGenerationOptions options;
+    options.length = 12;
+    options.includeLowercase = true;
+    options.includeUppercase = false;
+    options.includeNumbers = true;
+    options.includeSymbols = false;
+
+    for (int attempt = 0; attempt < 20; ++attempt)
+    {
+        const std::string password = Core::generatePassword(options);
+        const Core::PasswordStrength strength = Core::evaluatePasswordStrength(password);
+
+        EXPECT_EQ(password.size(), 12u);
+        EXPECT_TRUE(strength.hasLetters);
+        EXPECT_TRUE(strength.hasNumbers);
+        EXPECT_FALSE(strength.hasSymbols);
+        EXPECT_TRUE(strength.hasLowercase);
+        EXPECT_FALSE(strength.hasUppercase);
+        EXPECT_EQ(strength.caseLevel, Core::StrengthLevel::Weak);
+        for (const char character : password)
+        {
+            const unsigned char byte = static_cast<unsigned char>(character);
+            EXPECT_TRUE(std::islower(byte) != 0 || std::isdigit(byte) != 0);
+        }
+    }
+}
+
+TEST(PasswordGeneratorTest, ComplexGenerationGuaranteesEverySelectedType)
+{
+    Core::PasswordGenerationOptions options;
+    options.length = 4;
+
+    for (int attempt = 0; attempt < 50; ++attempt)
+    {
+        const std::string password = Core::generatePassword(options);
+        const Core::PasswordStrength strength = Core::evaluatePasswordStrength(password);
+
+        EXPECT_EQ(password.size(), 4u);
+        EXPECT_TRUE(strength.hasLetters);
+        EXPECT_TRUE(strength.hasNumbers);
+        EXPECT_TRUE(strength.hasSymbols);
+        EXPECT_TRUE(strength.hasLowercase);
+        EXPECT_TRUE(strength.hasUppercase);
+        EXPECT_EQ(strength.contentLevel, Core::StrengthLevel::Strong);
+        EXPECT_EQ(strength.caseLevel, Core::StrengthLevel::Strong);
+    }
+}
+
+TEST(PasswordGeneratorTest, ComplexGenerationSupportsOnlyUppercaseAndSymbols)
+{
+    Core::PasswordGenerationOptions options;
+    options.length = 8;
+    options.includeLowercase = false;
+    options.includeUppercase = true;
+    options.includeNumbers = false;
+    options.includeSymbols = true;
+
+    for (int attempt = 0; attempt < 20; ++attempt)
+    {
+        const std::string password = Core::generatePassword(options);
+        const Core::PasswordStrength strength = Core::evaluatePasswordStrength(password);
+
+        EXPECT_EQ(password.size(), 8u);
+        EXPECT_TRUE(strength.hasUppercase);
+        EXPECT_FALSE(strength.hasLowercase);
+        EXPECT_TRUE(strength.hasSymbols);
+        EXPECT_FALSE(strength.hasNumbers);
+        for (const char character : password)
+        {
+            const unsigned char byte = static_cast<unsigned char>(character);
+            EXPECT_TRUE(std::isupper(byte) != 0 || std::isalnum(byte) == 0);
+        }
+    }
+}
+
+TEST(PasswordGeneratorTest, ComplexGenerationRejectsInvalidOptions)
+{
+    Core::PasswordGenerationOptions options;
+    options.length = 0;
+    EXPECT_THROW(static_cast<void>(Core::generatePassword(options)), std::invalid_argument);
+
+    options.length = Core::MAX_GENERATED_PASSWORD_LENGTH + 1;
+    EXPECT_THROW(static_cast<void>(Core::generatePassword(options)), std::invalid_argument);
+
+    options.length = Core::DEFAULT_GENERATED_PASSWORD_LENGTH;
+    options.includeLowercase = false;
+    options.includeUppercase = false;
+    options.includeNumbers = false;
+    options.includeSymbols = false;
+    EXPECT_THROW(static_cast<void>(Core::generatePassword(options)), std::invalid_argument);
+
+    options = {};
+    options.length = 3;
+    EXPECT_THROW(static_cast<void>(Core::generatePassword(options)), std::invalid_argument);
+}
+
+TEST(PasswordGeneratorTest, ComplexGeneratedPasswordsHaveNoPatternWarnings)
+{
+    Core::PasswordGenerationOptions options;
+    options.length = 20;
+    for (int attempt = 0; attempt < 50; ++attempt)
+    {
+        const std::string password = Core::generatePassword(options);
+        EXPECT_FALSE(Core::checkPasswordPatterns(password).hasWarnings()) << password;
     }
 }
 

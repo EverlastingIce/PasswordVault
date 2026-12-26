@@ -38,7 +38,34 @@ namespace Cli
             GoBack = 0,
             Weak = 1,
             Medium = 2,
-            Strong = 3
+            Strong = 3,
+            Complex = 4
+        };
+
+        enum class ComplexOptionChoice : int
+        {
+            Invalid = -1,
+            GoBack = 0,
+            ToggleLowercase = 1,
+            ToggleUppercase = 2,
+            ToggleNumbers = 3,
+            ToggleSymbols = 4,
+            SetLength = 5,
+            Generate = 6
+        };
+
+        enum class GeneratedPasswordDecision
+        {
+            Accept,
+            Reject,
+            EndOfInput
+        };
+
+        enum class ComplexGeneratorResult
+        {
+            Accepted,
+            Back,
+            EndOfInput
         };
 
         enum class EditPasswordChoice : int
@@ -84,5 +111,9 @@ namespace Cli
         bool promptNewAppPassword(const std::string& appName, const std::string& safeName,
             bool editing, std::string& password);
         bool promptGeneratedPassword(const std::string& appName, std::string& password);
+        GeneratedPasswordDecision confirmGeneratedPassword(const std::string& generated,
+            std::string& password);
+        ComplexGeneratorResult promptComplexGeneratedPassword(const std::string& appName,
+            std::string& password);
     };
 }

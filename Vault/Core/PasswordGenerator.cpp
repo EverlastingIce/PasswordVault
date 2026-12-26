@@ -1,6 +1,7 @@
 #include "PasswordGenerator.h"
 
 #include <cstdint>
+#include <stdexcept>
 #include <string_view>
 #include <utility>
 
@@ -14,8 +15,6 @@ namespace Core
     constexpr std::size_t STRONG_LENGTH{16};
     constexpr std::string_view LOWERCASE_CHARACTERS{"abcdefghijklmnopqrstuvwxyz"};
     constexpr std::string_view UPPERCASE_CHARACTERS{"ABCDEFGHIJKLMNOPQRSTUVWXYZ"};
-    constexpr std::string_view LETTER_CHARACTERS{
-        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"};
     constexpr std::string_view NUMBER_CHARACTERS{"0123456789"};
     constexpr std::string_view SYMBOL_CHARACTERS{"!@#$%^&*()-_=+[]{};:,.?"};
 
@@ -60,38 +59,66 @@ namespace Core
     }
 
     ////////////////////////////////////////////////////////////////////////////////
-    static std::string generateCandidate(StrengthLevel difficulty)
+    static std::size_t selectedCharacterTypeCount(const PasswordGenerationOptions& options)
     {
-        std::string password;
-        password.reserve(STRONG_LENGTH);
-        std::string allowed;
-        std::size_t targetLength = 0;
+        return static_cast<std::size_t>(options.includeLowercase) +
+            static_cast<std::size_t>(options.includeUppercase) +
+            static_cast<std::size_t>(options.includeNumbers) +
+            static_cast<std::size_t>(options.includeSymbols);
+    }
 
-        switch (difficulty)
+    ////////////////////////////////////////////////////////////////////////////////
+    static void validateGenerationOptions(const PasswordGenerationOptions& options)
+    {
+        if (options.length < MIN_GENERATED_PASSWORD_LENGTH ||
+            options.length > MAX_GENERATED_PASSWORD_LENGTH)
         {
-        case StrengthLevel::Weak:
-            allowed = std::string(LOWERCASE_CHARACTERS);
-            targetLength = WEAK_LENGTH;
-            break;
-        case StrengthLevel::Medium:
-            allowed = std::string(LETTER_CHARACTERS) + std::string(NUMBER_CHARACTERS);
-            targetLength = MEDIUM_LENGTH;
-            password.push_back(randomCharacter(LOWERCASE_CHARACTERS));
-            password.push_back(randomCharacter(UPPERCASE_CHARACTERS));
-            password.push_back(randomCharacter(NUMBER_CHARACTERS));
-            break;
-        case StrengthLevel::Strong:
-            allowed = std::string(LETTER_CHARACTERS) + std::string(NUMBER_CHARACTERS) +
-                std::string(SYMBOL_CHARACTERS);
-            targetLength = STRONG_LENGTH;
-            password.push_back(randomCharacter(LOWERCASE_CHARACTERS));
-            password.push_back(randomCharacter(UPPERCASE_CHARACTERS));
-            password.push_back(randomCharacter(NUMBER_CHARACTERS));
-            password.push_back(randomCharacter(SYMBOL_CHARACTERS));
-            break;
+            throw std::invalid_argument("Password length must be between " +
+                std::to_string(MIN_GENERATED_PASSWORD_LENGTH) + " and " +
+                std::to_string(MAX_GENERATED_PASSWORD_LENGTH) + ".");
         }
 
-        while (password.size() < targetLength)
+        const std::size_t selectedTypes = selectedCharacterTypeCount(options);
+        if (selectedTypes == 0)
+        {
+            throw std::invalid_argument("Select at least one character type.");
+        }
+        if (options.length < selectedTypes)
+        {
+            throw std::invalid_argument(
+                "Password length must be at least the number of selected character types.");
+        }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    static std::string generateCandidate(const PasswordGenerationOptions& options)
+    {
+        std::string password;
+        password.reserve(options.length);
+        std::string allowed;
+
+        if (options.includeLowercase)
+        {
+            allowed += LOWERCASE_CHARACTERS;
+            password.push_back(randomCharacter(LOWERCASE_CHARACTERS));
+        }
+        if (options.includeUppercase)
+        {
+            allowed += UPPERCASE_CHARACTERS;
+            password.push_back(randomCharacter(UPPERCASE_CHARACTERS));
+        }
+        if (options.includeNumbers)
+        {
+            allowed += NUMBER_CHARACTERS;
+            password.push_back(randomCharacter(NUMBER_CHARACTERS));
+        }
+        if (options.includeSymbols)
+        {
+            allowed += SYMBOL_CHARACTERS;
+            password.push_back(randomCharacter(SYMBOL_CHARACTERS));
+        }
+
+        while (password.size() < options.length)
         {
             password.push_back(randomCharacter(allowed));
         }
@@ -101,14 +128,39 @@ namespace Core
     }
 
     ////////////////////////////////////////////////////////////////////////////////
-    std::string generatePassword(StrengthLevel difficulty)
+    std::string generatePassword(const PasswordGenerationOptions& options)
     {
+        validateGenerationOptions(options);
+
         std::string password;
         do
         {
-            password = generateCandidate(difficulty);
+            password = generateCandidate(options);
         } while (checkPasswordPatterns(password).hasWarnings());
         return password;
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    std::string generatePassword(StrengthLevel difficulty)
+    {
+        PasswordGenerationOptions options;
+        switch (difficulty)
+        {
+        case StrengthLevel::Weak:
+            options.length = WEAK_LENGTH;
+            options.includeUppercase = false;
+            options.includeNumbers = false;
+            options.includeSymbols = false;
+            break;
+        case StrengthLevel::Medium:
+            options.length = MEDIUM_LENGTH;
+            options.includeSymbols = false;
+            break;
+        case StrengthLevel::Strong:
+            options.length = STRONG_LENGTH;
+            break;
+        }
+        return generatePassword(options);
     }
 
     ////////////////////////////////////////////////////////////////////////////////

@@ -102,15 +102,37 @@ namespace Gui
     }
 
     ////////////////////////////////////////////////////////////////////////////////
-    LRESULT drawOwnerDrawnButton(const DRAWITEMSTRUCT &item, bool darkMode,
-                                 bool keyboardNavigation, bool primary, HBRUSH windowBrush)
+    static void drawButtonBackground(HDC deviceContext, const RECT& buttonRect,
+        HBRUSH windowBrush, COLORREF fill, COLORREF border, bool focused)
+    {
+        // Clear the native button backing before drawing the rounded shape so
+        // its light system background does not show at the corners.
+        if (windowBrush != nullptr)
+        {
+            FillRect(deviceContext, &buttonRect, windowBrush);
+        }
+        HBRUSH fillBrush = CreateSolidBrush(fill);
+        HPEN borderPen = CreatePen(PS_SOLID, focused ? 2 : 1, border);
+        HGDIOBJ oldBrush = SelectObject(deviceContext, fillBrush);
+        HGDIOBJ oldPen = SelectObject(deviceContext, borderPen);
+        RoundRect(deviceContext, buttonRect.left, buttonRect.top, buttonRect.right,
+            buttonRect.bottom, 10, 10);
+        SelectObject(deviceContext, oldBrush);
+        SelectObject(deviceContext, oldPen);
+        DeleteObject(fillBrush);
+        DeleteObject(borderPen);
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    LRESULT drawOwnerDrawnButton(const DRAWITEMSTRUCT& item, bool darkMode,
+        bool keyboardNavigation, bool primary, HBRUSH windowBrush, bool tabSelected)
     {
         if (item.CtlType != ODT_BUTTON || item.hDC == nullptr)
         {
             return 0;
         }
 
-        const ThemeColors &colors = themeColors(darkMode);
+        const ThemeColors& colors = themeColors(darkMode);
         const bool disabled = (item.itemState & ODS_DISABLED) != 0;
         const bool pressed = (item.itemState & ODS_SELECTED) != 0;
         const bool focused = (item.itemState & ODS_FOCUS) != 0 && keyboardNavigation;
@@ -118,7 +140,7 @@ namespace Gui
         COLORREF fill = colors.buttonBackground;
         COLORREF border = colors.buttonBorder;
         COLORREF text = colors.text;
-        if (primary && !disabled)
+        if ((primary || tabSelected) && !disabled)
         {
             fill = pressed ? colors.accentPressed : colors.accent;
             if (focused)
@@ -144,23 +166,9 @@ namespace Gui
 
         HDC deviceContext = item.hDC;
         const RECT buttonRect = item.rcItem;
-        // Clear the native button backing before drawing the rounded shape so
-        // its light system background does not show at the corners.
-        if (windowBrush != nullptr)
-        {
-            FillRect(deviceContext, &buttonRect, windowBrush);
-        }
-        HBRUSH fillBrush = CreateSolidBrush(fill);
-        HPEN borderPen = CreatePen(PS_SOLID, focused ? 2 : 1, border);
-        HGDIOBJ oldBrush = SelectObject(deviceContext, fillBrush);
-        HGDIOBJ oldPen = SelectObject(deviceContext, borderPen);
-        RoundRect(deviceContext, buttonRect.left, buttonRect.top, buttonRect.right,
-                  buttonRect.bottom, 10, 10);
-        SelectObject(deviceContext, oldBrush);
-        SelectObject(deviceContext, oldPen);
-        DeleteObject(fillBrush);
-        DeleteObject(borderPen);
+        drawButtonBackground(deviceContext, buttonRect, windowBrush, fill, border, focused);
 
+        // The QUIT button keeps its text for accessibility but paints an open-door sign instead.
         if (GetDlgCtrlID(item.hwndItem) == ID_QUIT)
         {
             drawOpenDoorIcon(deviceContext, buttonRect, text, pressed);
@@ -178,7 +186,84 @@ namespace Gui
         HFONT font = reinterpret_cast<HFONT>(SendMessageW(item.hwndItem, WM_GETFONT, 0, 0));
         HGDIOBJ oldFont = font == nullptr ? nullptr : SelectObject(deviceContext, font);
         DrawTextW(deviceContext, label.c_str(), static_cast<int>(label.size()), &textRect,
-                  DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+        if (oldFont != nullptr)
+        {
+            SelectObject(deviceContext, oldFont);
+        }
+        return 1;
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    LRESULT drawCheckboxButton(const DRAWITEMSTRUCT& item, bool checked, bool darkMode,
+        bool keyboardNavigation, HBRUSH windowBrush)
+    {
+        if (item.CtlType != ODT_BUTTON || item.hDC == nullptr)
+        {
+            return 0;
+        }
+
+        const ThemeColors& colors = themeColors(darkMode);
+        const bool disabled = (item.itemState & ODS_DISABLED) != 0;
+        const bool pressed = (item.itemState & ODS_SELECTED) != 0;
+        const bool focused = (item.itemState & ODS_FOCUS) != 0 && keyboardNavigation;
+
+        COLORREF fill = colors.buttonBackground;
+        COLORREF border = colors.buttonBorder;
+        COLORREF text = colors.text;
+        if (disabled)
+        {
+            fill = colors.buttonDisabled;
+            text = colors.mutedText;
+        }
+        else
+        {
+            fill = pressed ? colors.buttonPressed : colors.buttonBackground;
+            border = focused ? colors.accent : colors.buttonBorder;
+        }
+
+        HDC deviceContext = item.hDC;
+        const RECT buttonRect = item.rcItem;
+        drawButtonBackground(deviceContext, buttonRect, windowBrush, fill, border, focused);
+
+        constexpr int BOX_SIZE{16};
+        const int boxLeft = buttonRect.left + 10;
+        const int boxTop = buttonRect.top + (buttonRect.bottom - buttonRect.top - BOX_SIZE) / 2;
+        const RECT boxRect{boxLeft, boxTop, boxLeft + BOX_SIZE, boxTop + BOX_SIZE};
+
+        HBRUSH boxBrush = CreateSolidBrush(checked ? colors.accent : colors.editBackground);
+        HPEN boxPen = CreatePen(PS_SOLID, 1, checked ? colors.accent : colors.mutedText);
+        HGDIOBJ oldBrush = SelectObject(deviceContext, boxBrush);
+        HGDIOBJ oldPen = SelectObject(deviceContext, boxPen);
+        RoundRect(deviceContext, boxRect.left, boxRect.top, boxRect.right, boxRect.bottom, 6, 6);
+        if (checked)
+        {
+            const int markCenterY = boxRect.top + BOX_SIZE / 2;
+            HPEN checkPen = CreatePen(PS_SOLID, 2, colors.onAccent);
+            HGDIOBJ oldCheckPen = SelectObject(deviceContext, checkPen);
+            MoveToEx(deviceContext, boxRect.left + 4, markCenterY, nullptr);
+            LineTo(deviceContext, boxRect.left + 7, markCenterY + 3);
+            LineTo(deviceContext, boxRect.left + 12, markCenterY - 4);
+            SelectObject(deviceContext, oldCheckPen);
+            DeleteObject(checkPen);
+        }
+        SelectObject(deviceContext, oldBrush);
+        SelectObject(deviceContext, oldPen);
+        DeleteObject(boxBrush);
+        DeleteObject(boxPen);
+
+        const std::wstring label = controlText(item.hwndItem);
+        RECT textRect{boxRect.right + 8, buttonRect.top, buttonRect.right - 8, buttonRect.bottom};
+        if (pressed)
+        {
+            OffsetRect(&textRect, 0, 1);
+        }
+        SetBkMode(deviceContext, TRANSPARENT);
+        SetTextColor(deviceContext, text);
+        HFONT font = reinterpret_cast<HFONT>(SendMessageW(item.hwndItem, WM_GETFONT, 0, 0));
+        HGDIOBJ oldFont = font == nullptr ? nullptr : SelectObject(deviceContext, font);
+        DrawTextW(deviceContext, label.c_str(), static_cast<int>(label.size()), &textRect,
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
         if (oldFont != nullptr)
         {
             SelectObject(deviceContext, oldFont);

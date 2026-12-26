@@ -262,6 +262,32 @@ namespace Gui
         {
             return drawContentStrength(item, m_strength, m_darkMode, m_windowBrush);
         }
+        if (item.CtlType == ODT_BUTTON && item.hwndItem != nullptr)
+        {
+            switch (GetDlgCtrlID(item.hwndItem))
+            {
+            case ID_GENERATOR_TAB_SIMPLE:
+                return drawOwnerDrawnButton(item, m_darkMode, m_keyboardNavigation, false,
+                    m_windowBrush, m_generatorTab == GeneratorTab::Simple);
+            case ID_GENERATOR_TAB_COMPLEX:
+                return drawOwnerDrawnButton(item, m_darkMode, m_keyboardNavigation, false,
+                    m_windowBrush, m_generatorTab == GeneratorTab::Complex);
+            case ID_GENERATOR_LOWERCASE:
+                return drawCheckboxButton(item, m_generatorOptions.includeLowercase,
+                    m_darkMode, m_keyboardNavigation, m_windowBrush);
+            case ID_GENERATOR_UPPERCASE:
+                return drawCheckboxButton(item, m_generatorOptions.includeUppercase,
+                    m_darkMode, m_keyboardNavigation, m_windowBrush);
+            case ID_GENERATOR_NUMBERS:
+                return drawCheckboxButton(item, m_generatorOptions.includeNumbers,
+                    m_darkMode, m_keyboardNavigation, m_windowBrush);
+            case ID_GENERATOR_SYMBOLS:
+                return drawCheckboxButton(item, m_generatorOptions.includeSymbols,
+                    m_darkMode, m_keyboardNavigation, m_windowBrush);
+            default:
+                break;
+            }
+        }
         const bool primary = std::find(m_primaryButtons.begin(), m_primaryButtons.end(),
             item.hwndItem) != m_primaryButtons.end();
         return drawOwnerDrawnButton(item, m_darkMode, m_keyboardNavigation, primary,
@@ -372,7 +398,45 @@ namespace Gui
             }
             break;
         case Screen::GeneratePassword:
-            if (commandId == ID_DIFFICULTY_WEAK)
+            if (commandId == ID_GENERATOR_TAB_SIMPLE)
+            {
+                switchGeneratorTab(GeneratorTab::Simple);
+            }
+            else if (commandId == ID_GENERATOR_TAB_COMPLEX)
+            {
+                switchGeneratorTab(GeneratorTab::Complex);
+            }
+            else if (commandId == ID_GENERATOR_LOWERCASE ||
+                commandId == ID_GENERATOR_UPPERCASE ||
+                commandId == ID_GENERATOR_NUMBERS ||
+                commandId == ID_GENERATOR_SYMBOLS)
+            {
+                if (commandId == ID_GENERATOR_LOWERCASE)
+                {
+                    m_generatorOptions.includeLowercase = !m_generatorOptions.includeLowercase;
+                }
+                else if (commandId == ID_GENERATOR_UPPERCASE)
+                {
+                    m_generatorOptions.includeUppercase = !m_generatorOptions.includeUppercase;
+                }
+                else if (commandId == ID_GENERATOR_NUMBERS)
+                {
+                    m_generatorOptions.includeNumbers = !m_generatorOptions.includeNumbers;
+                }
+                else
+                {
+                    m_generatorOptions.includeSymbols = !m_generatorOptions.includeSymbols;
+                }
+                if (HWND checkbox = GetDlgItem(m_hwnd, commandId))
+                {
+                    InvalidateRect(checkbox, nullptr, TRUE);
+                }
+            }
+            else if (commandId == ID_GENERATOR_GENERATE)
+            {
+                generateComplexPassword();
+            }
+            else if (commandId == ID_DIFFICULTY_WEAK)
             {
                 generateNewPassword(Core::StrengthLevel::Weak);
             }
