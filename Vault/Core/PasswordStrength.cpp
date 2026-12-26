@@ -44,6 +44,14 @@ namespace Core
             if (std::isalpha(byte) != 0)
             {
                 strength.hasLetters = true;
+                if (std::isupper(byte) != 0)
+                {
+                    strength.hasUppercase = true;
+                }
+                if (std::islower(byte) != 0)
+                {
+                    strength.hasLowercase = true;
+                }
             }
             else if (std::isdigit(byte) != 0)
             {
@@ -59,6 +67,9 @@ namespace Core
             static_cast<std::size_t>(strength.hasNumbers) +
             static_cast<std::size_t>(strength.hasSymbols);
         strength.contentLevel = classifyCategoryCount(strength.categoryCount);
+        strength.caseLevel = strength.hasUppercase && strength.hasLowercase
+            ? StrengthLevel::Strong
+            : StrengthLevel::Weak;
         return strength;
     }
 }

@@ -35,6 +35,35 @@ namespace Cli
     ////////////////////////////////////////////////////////////////////////////////
     std::string formatContentStrength(const Core::PasswordStrength& strength)
     {
-        return Core::formatContentStrength(strength, colorFor(strength.contentLevel), COLOR_RESET);
+        std::string text;
+        for (const Core::StrengthTextSegment& segment : Core::contentStrengthSegments(strength))
+        {
+            std::string_view color;
+            switch (segment.style)
+            {
+            case Core::StrengthTextStyle::Normal:
+                text.append(segment.text);
+                continue;
+            case Core::StrengthTextStyle::Level:
+                color = colorFor(strength.contentLevel);
+                break;
+            case Core::StrengthTextStyle::Present:
+                color = COLOR_GREEN;
+                break;
+            case Core::StrengthTextStyle::Absent:
+                color = COLOR_RED;
+                break;
+            }
+            text.append(color);
+            text.append(segment.text);
+            text.append(COLOR_RESET);
+        }
+        return text;
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    std::string formatCaseStrength(const Core::PasswordStrength& strength)
+    {
+        return Core::formatCaseStrength(strength, colorFor(strength.caseLevel), COLOR_RESET);
     }
 }

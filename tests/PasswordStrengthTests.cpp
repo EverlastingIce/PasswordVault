@@ -4,6 +4,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "PasswordGenerator.h"
 #include "PasswordStrength.h"
@@ -29,6 +30,53 @@ TEST(PasswordStrengthTest, EmptyPasswordIsWeakLengthAndWeakContent)
     EXPECT_FALSE(strength.hasLetters);
     EXPECT_FALSE(strength.hasNumbers);
     EXPECT_FALSE(strength.hasSymbols);
+    EXPECT_FALSE(strength.hasUppercase);
+    EXPECT_FALSE(strength.hasLowercase);
+    EXPECT_EQ(strength.caseLevel, Core::StrengthLevel::Weak);
+}
+
+TEST(PasswordStrengthTest, EmptyPasswordFormatsCaseAsNoLetters)
+{
+    const Core::PasswordStrength strength = Core::evaluatePasswordStrength("");
+
+    EXPECT_EQ(Core::formatCaseStrength(strength), "Case: Weak (no letters)");
+    EXPECT_EQ(Cli::formatCaseStrength(strength),
+        "Case: \x1b[31mWeak\x1b[0m (no letters)");
+}
+
+TEST(PasswordStrengthTest, SingleLetterCaseIsWeakRed)
+{
+    {
+        const Core::PasswordStrength strength = Core::evaluatePasswordStrength("abcdefgh");
+        EXPECT_TRUE(strength.hasLowercase);
+        EXPECT_FALSE(strength.hasUppercase);
+        EXPECT_EQ(strength.caseLevel, Core::StrengthLevel::Weak);
+        EXPECT_EQ(Core::formatCaseStrength(strength), "Case: Weak (lowercase only)");
+        EXPECT_EQ(Cli::formatCaseStrength(strength),
+            "Case: \x1b[31mWeak\x1b[0m (lowercase only)");
+    }
+    {
+        const Core::PasswordStrength strength = Core::evaluatePasswordStrength("ABCDEFGH");
+        EXPECT_FALSE(strength.hasLowercase);
+        EXPECT_TRUE(strength.hasUppercase);
+        EXPECT_EQ(strength.caseLevel, Core::StrengthLevel::Weak);
+        EXPECT_EQ(Core::formatCaseStrength(strength), "Case: Weak (uppercase only)");
+        EXPECT_EQ(Cli::formatCaseStrength(strength),
+            "Case: \x1b[31mWeak\x1b[0m (uppercase only)");
+    }
+}
+
+TEST(PasswordStrengthTest, BothLetterCasesIsStrongGreen)
+{
+    const Core::PasswordStrength strength = Core::evaluatePasswordStrength("Abcdefgh");
+
+    EXPECT_TRUE(strength.hasUppercase);
+    EXPECT_TRUE(strength.hasLowercase);
+    EXPECT_EQ(strength.caseLevel, Core::StrengthLevel::Strong);
+    EXPECT_EQ(Core::formatCaseStrength(strength),
+        "Case: Strong (uppercase and lowercase)");
+    EXPECT_EQ(Cli::formatCaseStrength(strength),
+        "Case: \x1b[32mStrong\x1b[0m (uppercase and lowercase)");
 }
 
 TEST(PasswordStrengthTest, LengthUnderEightIsWeakRed)
@@ -78,9 +126,11 @@ TEST(PasswordStrengthTest, SingleCategoryIsWeakRed)
         EXPECT_FALSE(strength.hasSymbols);
         EXPECT_EQ(strength.categoryCount, 1u);
         EXPECT_EQ(strength.contentLevel, Core::StrengthLevel::Weak);
-        EXPECT_EQ(Core::formatContentStrength(strength), "Content: Weak (1/3 types: letters)");
+        EXPECT_EQ(Core::formatContentStrength(strength),
+            "Content: Weak (letters, numbers, symbols)");
         EXPECT_EQ(Cli::formatContentStrength(strength),
-            "Content: \x1b[31mWeak\x1b[0m (1/3 types: letters)");
+            "Content: \x1b[31mWeak\x1b[0m (\x1b[32mletters\x1b[0m, "
+            "\x1b[31mnumbers\x1b[0m, \x1b[31msymbols\x1b[0m)");
     }
     {
         const Core::PasswordStrength strength = Core::evaluatePasswordStrength("12345678");
@@ -90,7 +140,8 @@ TEST(PasswordStrengthTest, SingleCategoryIsWeakRed)
         EXPECT_EQ(strength.categoryCount, 1u);
         EXPECT_EQ(strength.contentLevel, Core::StrengthLevel::Weak);
         EXPECT_EQ(Cli::formatContentStrength(strength),
-            "Content: \x1b[31mWeak\x1b[0m (1/3 types: numbers)");
+            "Content: \x1b[31mWeak\x1b[0m (\x1b[31mletters\x1b[0m, "
+            "\x1b[32mnumbers\x1b[0m, \x1b[31msymbols\x1b[0m)");
     }
     {
         const Core::PasswordStrength strength = Core::evaluatePasswordStrength("!@#$%^&*");
@@ -100,7 +151,8 @@ TEST(PasswordStrengthTest, SingleCategoryIsWeakRed)
         EXPECT_EQ(strength.categoryCount, 1u);
         EXPECT_EQ(strength.contentLevel, Core::StrengthLevel::Weak);
         EXPECT_EQ(Cli::formatContentStrength(strength),
-            "Content: \x1b[31mWeak\x1b[0m (1/3 types: symbols)");
+            "Content: \x1b[31mWeak\x1b[0m (\x1b[31mletters\x1b[0m, "
+            "\x1b[31mnumbers\x1b[0m, \x1b[32msymbols\x1b[0m)");
     }
 }
 
@@ -111,23 +163,26 @@ TEST(PasswordStrengthTest, TwoCategoriesIsMediumYellow)
         EXPECT_EQ(strength.categoryCount, 2u);
         EXPECT_EQ(strength.contentLevel, Core::StrengthLevel::Medium);
         EXPECT_EQ(Core::formatContentStrength(strength),
-            "Content: Medium (2/3 types: letters, numbers)");
+            "Content: Medium (letters, numbers, symbols)");
         EXPECT_EQ(Cli::formatContentStrength(strength),
-            "Content: \x1b[33mMedium\x1b[0m (2/3 types: letters, numbers)");
+            "Content: \x1b[33mMedium\x1b[0m (\x1b[32mletters\x1b[0m, "
+            "\x1b[32mnumbers\x1b[0m, \x1b[31msymbols\x1b[0m)");
     }
     {
         const Core::PasswordStrength strength = Core::evaluatePasswordStrength("abcd!!!!");
         EXPECT_EQ(strength.categoryCount, 2u);
         EXPECT_EQ(strength.contentLevel, Core::StrengthLevel::Medium);
         EXPECT_EQ(Cli::formatContentStrength(strength),
-            "Content: \x1b[33mMedium\x1b[0m (2/3 types: letters, symbols)");
+            "Content: \x1b[33mMedium\x1b[0m (\x1b[32mletters\x1b[0m, "
+            "\x1b[31mnumbers\x1b[0m, \x1b[32msymbols\x1b[0m)");
     }
     {
         const Core::PasswordStrength strength = Core::evaluatePasswordStrength("1234!!!!");
         EXPECT_EQ(strength.categoryCount, 2u);
         EXPECT_EQ(strength.contentLevel, Core::StrengthLevel::Medium);
         EXPECT_EQ(Cli::formatContentStrength(strength),
-            "Content: \x1b[33mMedium\x1b[0m (2/3 types: numbers, symbols)");
+            "Content: \x1b[33mMedium\x1b[0m (\x1b[31mletters\x1b[0m, "
+            "\x1b[32mnumbers\x1b[0m, \x1b[32msymbols\x1b[0m)");
     }
 }
 
@@ -138,18 +193,53 @@ TEST(PasswordStrengthTest, AllThreeCategoriesIsStrongGreen)
     EXPECT_EQ(strength.categoryCount, 3u);
     EXPECT_EQ(strength.contentLevel, Core::StrengthLevel::Strong);
     EXPECT_EQ(Core::formatContentStrength(strength),
-        "Content: Strong (3/3 types: letters, numbers, symbols)");
+        "Content: Strong (letters, numbers, symbols)");
     EXPECT_EQ(Cli::formatContentStrength(strength),
-        "Content: \x1b[32mStrong\x1b[0m (3/3 types: letters, numbers, symbols)");
+        "Content: \x1b[32mStrong\x1b[0m (\x1b[32mletters\x1b[0m, "
+        "\x1b[32mnumbers\x1b[0m, \x1b[32msymbols\x1b[0m)");
 }
 
-TEST(PasswordStrengthTest, EmptyPasswordFormatsCategoriesAsNone)
+TEST(PasswordStrengthTest, EmptyPasswordShowsAllCategoriesMissing)
 {
     const Core::PasswordStrength strength = Core::evaluatePasswordStrength("");
 
-    EXPECT_EQ(Core::formatContentStrength(strength), "Content: Weak (0/3 types: none)");
+    EXPECT_EQ(Core::formatContentStrength(strength),
+        "Content: Weak (letters, numbers, symbols)");
     EXPECT_EQ(Cli::formatContentStrength(strength),
-        "Content: \x1b[31mWeak\x1b[0m (0/3 types: none)");
+        "Content: \x1b[31mWeak\x1b[0m (\x1b[31mletters\x1b[0m, "
+        "\x1b[31mnumbers\x1b[0m, \x1b[31msymbols\x1b[0m)");
+}
+
+TEST(PasswordStrengthTest, ContentSegmentsMarkEachCategoryPresentOrAbsent)
+{
+    const Core::PasswordStrength strength = Core::evaluatePasswordStrength("abc123");
+    const std::vector<Core::StrengthTextSegment> segments =
+        Core::contentStrengthSegments(strength);
+
+    bool foundLetters = false;
+    bool foundNumbers = false;
+    bool foundSymbols = false;
+    for (const Core::StrengthTextSegment& segment : segments)
+    {
+        if (segment.text == "letters")
+        {
+            foundLetters = true;
+            EXPECT_EQ(segment.style, Core::StrengthTextStyle::Present);
+        }
+        else if (segment.text == "numbers")
+        {
+            foundNumbers = true;
+            EXPECT_EQ(segment.style, Core::StrengthTextStyle::Present);
+        }
+        else if (segment.text == "symbols")
+        {
+            foundSymbols = true;
+            EXPECT_EQ(segment.style, Core::StrengthTextStyle::Absent);
+        }
+    }
+    EXPECT_TRUE(foundLetters);
+    EXPECT_TRUE(foundNumbers);
+    EXPECT_TRUE(foundSymbols);
 }
 
 TEST(PasswordStrengthTest, LengthAndContentAreScoredIndependently)
@@ -161,6 +251,15 @@ TEST(PasswordStrengthTest, LengthAndContentAreScoredIndependently)
     const Core::PasswordStrength shortButAllCategories = Core::evaluatePasswordStrength("a1!");
     EXPECT_EQ(shortButAllCategories.lengthLevel, Core::StrengthLevel::Weak);
     EXPECT_EQ(shortButAllCategories.contentLevel, Core::StrengthLevel::Strong);
+
+    const Core::PasswordStrength longMixedCase = Core::evaluatePasswordStrength("Abcdefgh123!x");
+    EXPECT_EQ(longMixedCase.lengthLevel, Core::StrengthLevel::Strong);
+    EXPECT_EQ(longMixedCase.contentLevel, Core::StrengthLevel::Strong);
+    EXPECT_EQ(longMixedCase.caseLevel, Core::StrengthLevel::Strong);
+
+    const Core::PasswordStrength mixedContentLowercase = Core::evaluatePasswordStrength("abcdefgh123!");
+    EXPECT_EQ(mixedContentLowercase.contentLevel, Core::StrengthLevel::Strong);
+    EXPECT_EQ(mixedContentLowercase.caseLevel, Core::StrengthLevel::Weak);
 }
 
 TEST(PasswordGeneratorTest, DifficultyLabelsDescribeGenerationRules)
@@ -183,12 +282,15 @@ TEST(PasswordGeneratorTest, WeakGeneratesLettersOnlyWithWeakStrength)
         EXPECT_EQ(password.size(), 7u);
         EXPECT_EQ(strength.lengthLevel, Core::StrengthLevel::Weak);
         EXPECT_EQ(strength.contentLevel, Core::StrengthLevel::Weak);
+        EXPECT_EQ(strength.caseLevel, Core::StrengthLevel::Weak);
         EXPECT_TRUE(strength.hasLetters);
         EXPECT_FALSE(strength.hasNumbers);
         EXPECT_FALSE(strength.hasSymbols);
+        EXPECT_TRUE(strength.hasLowercase);
+        EXPECT_FALSE(strength.hasUppercase);
         for (const char character : password)
         {
-            EXPECT_NE(std::isalpha(static_cast<unsigned char>(character)), 0);
+            EXPECT_NE(std::islower(static_cast<unsigned char>(character)), 0);
         }
     }
 }
@@ -203,9 +305,12 @@ TEST(PasswordGeneratorTest, MediumGeneratesLettersAndNumbersWithMediumStrength)
         EXPECT_EQ(password.size(), 10u);
         EXPECT_EQ(strength.lengthLevel, Core::StrengthLevel::Medium);
         EXPECT_EQ(strength.contentLevel, Core::StrengthLevel::Medium);
+        EXPECT_EQ(strength.caseLevel, Core::StrengthLevel::Strong);
         EXPECT_TRUE(strength.hasLetters);
         EXPECT_TRUE(strength.hasNumbers);
         EXPECT_FALSE(strength.hasSymbols);
+        EXPECT_TRUE(strength.hasUppercase);
+        EXPECT_TRUE(strength.hasLowercase);
         for (const char character : password)
         {
             const unsigned char byte = static_cast<unsigned char>(character);
@@ -225,9 +330,12 @@ TEST(PasswordGeneratorTest, StrongGeneratesAllCategoriesWithStrongStrength)
         EXPECT_EQ(password.size(), 16u);
         EXPECT_EQ(strength.lengthLevel, Core::StrengthLevel::Strong);
         EXPECT_EQ(strength.contentLevel, Core::StrengthLevel::Strong);
+        EXPECT_EQ(strength.caseLevel, Core::StrengthLevel::Strong);
         EXPECT_TRUE(strength.hasLetters);
         EXPECT_TRUE(strength.hasNumbers);
         EXPECT_TRUE(strength.hasSymbols);
+        EXPECT_TRUE(strength.hasUppercase);
+        EXPECT_TRUE(strength.hasLowercase);
         for (const char character : password)
         {
             const unsigned char byte = static_cast<unsigned char>(character);

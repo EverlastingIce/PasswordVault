@@ -244,9 +244,11 @@ namespace Gui
             .windowBrush = m_windowBrush,
             .editBrush = m_editBrush,
             .lengthStrengthCtrl = m_lengthStrengthCtrl,
-            .lengthLevel = m_lengthLevel,
+            .lengthLevel = m_strength.lengthLevel,
             .contentStrengthCtrl = m_contentStrengthCtrl,
-            .contentLevel = m_contentLevel
+            .contentLevel = m_strength.contentLevel,
+            .caseStrengthCtrl = m_caseStrengthCtrl,
+            .caseLevel = m_strength.caseLevel
         };
         return colorStaticControl(deviceContext, control, state);
     }
@@ -254,6 +256,10 @@ namespace Gui
     ////////////////////////////////////////////////////////////////////////////////
     LRESULT VaultApp::handleDrawItem(const DRAWITEMSTRUCT& item) const
     {
+        if (item.CtlType == ODT_STATIC && item.hwndItem == m_contentStrengthCtrl)
+        {
+            return drawContentStrength(item, m_strength, m_darkMode, m_windowBrush);
+        }
         const bool primary = std::find(m_primaryButtons.begin(), m_primaryButtons.end(),
             item.hwndItem) != m_primaryButtons.end();
         return drawOwnerDrawnButton(item, m_darkMode, m_keyboardNavigation, primary,

@@ -10,7 +10,8 @@ namespace Gui
     ////////////////////////////////////////////////////////////////////////////////
     void VaultApp::updateStrengthDisplay()
     {
-        if (m_lengthStrengthCtrl == nullptr || m_contentStrengthCtrl == nullptr)
+        if (m_lengthStrengthCtrl == nullptr || m_contentStrengthCtrl == nullptr ||
+            m_caseStrengthCtrl == nullptr)
         {
             return;
         }
@@ -18,14 +19,14 @@ namespace Gui
         const std::string password = m_screen == Screen::GeneratePassword
             ? editText(ID_GENERATED_PASSWORD_EDIT)
             : editText(ID_PASSWORD_EDIT);
-        const Core::PasswordStrength strength = Core::evaluatePasswordStrength(password);
-        m_lengthLevel = strength.lengthLevel;
-        m_contentLevel = strength.contentLevel;
+        m_strength = Core::evaluatePasswordStrength(password);
 
-        setControlText(m_lengthStrengthCtrl, Core::formatLengthStrength(strength));
-        setControlText(m_contentStrengthCtrl, Core::formatContentStrength(strength));
+        setControlText(m_lengthStrengthCtrl, Core::formatLengthStrength(m_strength));
+        setControlText(m_contentStrengthCtrl, Core::formatContentStrength(m_strength));
+        setControlText(m_caseStrengthCtrl, Core::formatCaseStrength(m_strength));
         InvalidateRect(m_lengthStrengthCtrl, nullptr, TRUE);
         InvalidateRect(m_contentStrengthCtrl, nullptr, TRUE);
+        InvalidateRect(m_caseStrengthCtrl, nullptr, TRUE);
     }
 
     ////////////////////////////////////////////////////////////////////////////////
@@ -66,6 +67,7 @@ namespace Gui
         m_noticeCtrl = nullptr;
         m_lengthStrengthCtrl = nullptr;
         m_contentStrengthCtrl = nullptr;
+        m_caseStrengthCtrl = nullptr;
         m_busyLabelCtrl = nullptr;
         m_busyProgressCtrl = nullptr;
         m_initialFocus = nullptr;
@@ -122,6 +124,12 @@ namespace Gui
     HWND VaultApp::addLabel(std::string_view text, int x, int y, int width, int height)
     {
         return addControl(0, L"STATIC", text, SS_LEFT | SS_NOPREFIX, x, y, width, height);
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    HWND VaultApp::addContentStrengthLabel(int x, int y, int width, int height)
+    {
+        return addControl(0, L"STATIC", {}, SS_OWNERDRAW, x, y, width, height);
     }
 
     ////////////////////////////////////////////////////////////////////////////////

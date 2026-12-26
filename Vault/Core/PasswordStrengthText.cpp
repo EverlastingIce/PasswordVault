@@ -1,5 +1,6 @@
 #include "PasswordStrengthText.h"
 
+#include <iterator>
 #include <vector>
 
 namespace Core
@@ -33,39 +34,72 @@ namespace Core
     }
 
     ////////////////////////////////////////////////////////////////////////////////
-    std::string formatContentStrength(const PasswordStrength& strength,
-        std::string_view labelPrefix, std::string_view labelSuffix)
+    std::vector<StrengthTextSegment> contentStrengthSegments(const PasswordStrength& strength)
     {
-        std::vector<std::string_view> categories;
-        if (strength.hasLetters)
+        struct ContentType
         {
-            categories.push_back("letters");
-        }
-        if (strength.hasNumbers)
-        {
-            categories.push_back("numbers");
-        }
-        if (strength.hasSymbols)
-        {
-            categories.push_back("symbols");
-        }
+            std::string_view name;
+            bool present;
+        };
+        const ContentType types[]{
+            {"letters", strength.hasLetters},
+            {"numbers", strength.hasNumbers},
+            {"symbols", strength.hasSymbols}
+        };
 
-        std::string list;
-        for (std::size_t index = 0; index < categories.size(); ++index)
+        std::vector<StrengthTextSegment> segments;
+        segments.push_back({"Content: ", StrengthTextStyle::Normal});
+        segments.push_back({levelLabel(strength.contentLevel), StrengthTextStyle::Level});
+        segments.push_back({" (", StrengthTextStyle::Normal});
+        for (std::size_t index = 0; index < std::size(types); ++index)
         {
             if (index != 0)
             {
-                list += ", ";
+                segments.push_back({", ", StrengthTextStyle::Normal});
             }
-            list += categories[index];
+            segments.push_back({types[index].name, types[index].present
+                ? StrengthTextStyle::Present
+                : StrengthTextStyle::Absent});
         }
-        if (list.empty())
+        segments.push_back({")", StrengthTextStyle::Normal});
+        return segments;
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    std::string formatContentStrength(const PasswordStrength& strength)
+    {
+        std::string text;
+        for (const StrengthTextSegment& segment : contentStrengthSegments(strength))
         {
-            list = "none";
+            text.append(segment.text);
+        }
+        return text;
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    std::string formatCaseStrength(const PasswordStrength& strength,
+        std::string_view labelPrefix, std::string_view labelSuffix)
+    {
+        std::string_view description;
+        if (strength.hasUppercase && strength.hasLowercase)
+        {
+            description = "uppercase and lowercase";
+        }
+        else if (strength.hasUppercase)
+        {
+            description = "uppercase only";
+        }
+        else if (strength.hasLowercase)
+        {
+            description = "lowercase only";
+        }
+        else
+        {
+            description = "no letters";
         }
 
-        return "Content: " + std::string(labelPrefix) +
-            std::string(levelLabel(strength.contentLevel)) + std::string(labelSuffix) +
-            " (" + std::to_string(categories.size()) + "/3 types: " + list + ")";
+        return "Case: " + std::string(labelPrefix) +
+            std::string(levelLabel(strength.caseLevel)) + std::string(labelSuffix) +
+            " (" + std::string(description) + ")";
     }
 }

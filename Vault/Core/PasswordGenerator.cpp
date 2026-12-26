@@ -11,6 +11,8 @@ namespace Core
     constexpr std::size_t WEAK_LENGTH{7};
     constexpr std::size_t MEDIUM_LENGTH{10};
     constexpr std::size_t STRONG_LENGTH{16};
+    constexpr std::string_view LOWERCASE_CHARACTERS{"abcdefghijklmnopqrstuvwxyz"};
+    constexpr std::string_view UPPERCASE_CHARACTERS{"ABCDEFGHIJKLMNOPQRSTUVWXYZ"};
     constexpr std::string_view LETTER_CHARACTERS{
         "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"};
     constexpr std::string_view NUMBER_CHARACTERS{"0123456789"};
@@ -67,20 +69,22 @@ namespace Core
         switch (difficulty)
         {
         case StrengthLevel::Weak:
-            allowed = std::string(LETTER_CHARACTERS);
+            allowed = std::string(LOWERCASE_CHARACTERS);
             targetLength = WEAK_LENGTH;
             break;
         case StrengthLevel::Medium:
             allowed = std::string(LETTER_CHARACTERS) + std::string(NUMBER_CHARACTERS);
             targetLength = MEDIUM_LENGTH;
-            password.push_back(randomCharacter(LETTER_CHARACTERS));
+            password.push_back(randomCharacter(LOWERCASE_CHARACTERS));
+            password.push_back(randomCharacter(UPPERCASE_CHARACTERS));
             password.push_back(randomCharacter(NUMBER_CHARACTERS));
             break;
         case StrengthLevel::Strong:
             allowed = std::string(LETTER_CHARACTERS) + std::string(NUMBER_CHARACTERS) +
                 std::string(SYMBOL_CHARACTERS);
             targetLength = STRONG_LENGTH;
-            password.push_back(randomCharacter(LETTER_CHARACTERS));
+            password.push_back(randomCharacter(LOWERCASE_CHARACTERS));
+            password.push_back(randomCharacter(UPPERCASE_CHARACTERS));
             password.push_back(randomCharacter(NUMBER_CHARACTERS));
             password.push_back(randomCharacter(SYMBOL_CHARACTERS));
             break;

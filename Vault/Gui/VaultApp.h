@@ -107,6 +107,7 @@ namespace Gui
             int x, int y, int width, int height, int id = 0);
         HWND addTitle(std::string_view text);
         HWND addLabel(std::string_view text, int x, int y, int width, int height);
+        HWND addContentStrengthLabel(int x, int y, int width, int height);
         HWND addButton(std::string_view text, int id, int x, int y, int width, int height,
             bool defaultButton = false);
         HWND addEdit(int id, int x, int y, int width, int height, bool password = false);
@@ -159,6 +160,7 @@ namespace Gui
         HWND m_noticeCtrl{nullptr};
         HWND m_lengthStrengthCtrl{nullptr};
         HWND m_contentStrengthCtrl{nullptr};
+        HWND m_caseStrengthCtrl{nullptr};
         HWND m_busyLabelCtrl{nullptr};
         HWND m_busyProgressCtrl{nullptr};
         HWND m_initialFocus{nullptr};
@@ -168,8 +170,7 @@ namespace Gui
         bool m_busy{false};
         bool m_quitWhenDone{false};
         std::string m_busyPrefix;
-        Core::StrengthLevel m_lengthLevel{Core::StrengthLevel::Weak};
-        Core::StrengthLevel m_contentLevel{Core::StrengthLevel::Weak};
+        Core::PasswordStrength m_strength;
         Screen m_screen{Screen::MainMenu};
         std::string m_notice;
         std::filesystem::path m_currentFolder;

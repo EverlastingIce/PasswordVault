@@ -586,22 +586,31 @@ TEST_F(CliTest, ShowsPasswordStrengthOnlyWhenCreatingSafe)
     EXPECT_NE(result.output.find("Created safe [Weak.vt] in vault [Work]"), std::string::npos);
     EXPECT_NE(result.output.find("Folder: Work > Safe: Strong.vt"), std::string::npos);
 
-    // Weak password "123": short and only numbers.
+    // Weak password "123": short, only numbers, and no letters for the case row.
     const std::string weakLength = "Length: \x1b[31mWeak\x1b[0m (3 characters)";
-    const std::string weakContent = "Content: \x1b[31mWeak\x1b[0m (1/3 types: numbers)";
+    const std::string weakContent =
+        "Content: \x1b[31mWeak\x1b[0m (\x1b[31mletters\x1b[0m, "
+        "\x1b[32mnumbers\x1b[0m, \x1b[31msymbols\x1b[0m)";
+    const std::string weakCase = "Case: \x1b[31mWeak\x1b[0m (no letters)";
     EXPECT_NE(result.output.find(weakLength), std::string::npos);
     EXPECT_NE(result.output.find(weakContent), std::string::npos);
+    EXPECT_NE(result.output.find(weakCase), std::string::npos);
 
     // Opening an existing safe with a strong password must not show strength.
     const std::string strongLength = "Length: \x1b[32mGood\x1b[0m (13 characters)";
     const std::string strongContent =
-        "Content: \x1b[32mStrong\x1b[0m (3/3 types: letters, numbers, symbols)";
+        "Content: \x1b[32mStrong\x1b[0m (\x1b[32mletters\x1b[0m, "
+        "\x1b[32mnumbers\x1b[0m, \x1b[32msymbols\x1b[0m)";
+    const std::string strongCase =
+        "Case: \x1b[32mStrong\x1b[0m (uppercase and lowercase)";
     EXPECT_EQ(result.output.find(strongLength), std::string::npos);
     EXPECT_EQ(result.output.find(strongContent), std::string::npos);
+    EXPECT_EQ(result.output.find(strongCase), std::string::npos);
 
     // Only the initial new-password entry shows strength; confirmation and opening do not.
     EXPECT_EQ(countOccurrences(result.output, "Length: "), 1u);
     EXPECT_EQ(countOccurrences(result.output, "Content: "), 1u);
+    EXPECT_EQ(countOccurrences(result.output, "Case: "), 1u);
 
     const std::size_t createPrompt = result.output.find("Enter a password for the new safe: ");
     const std::size_t confirmPrompt = result.output.find("Confirm the password for the new safe: ");
@@ -612,15 +621,36 @@ TEST_F(CliTest, ShowsPasswordStrengthOnlyWhenCreatingSafe)
 
     const std::size_t weakLengthPosition = result.output.find(weakLength);
     const std::size_t weakContentPosition = result.output.find(weakContent);
+    const std::size_t weakCasePosition = result.output.find(weakCase);
     EXPECT_LT(weakLengthPosition, weakContentPosition);
-    EXPECT_LT(weakContentPosition, createPrompt);
+    EXPECT_LT(weakContentPosition, weakCasePosition);
+    EXPECT_LT(weakCasePosition, createPrompt);
     EXPECT_LT(createPrompt, confirmPrompt);
     EXPECT_LT(confirmPrompt, openPrompt);
     EXPECT_EQ(result.output.find("Length: ", createPrompt), std::string::npos);
     EXPECT_EQ(result.output.find("Content: ", createPrompt), std::string::npos);
+    EXPECT_EQ(result.output.find("Case: ", createPrompt), std::string::npos);
 
     const Safe::SafeContents contents = Safe::SafeFile::load(m_appDir / "Work" / "Weak.vt", "123");
     EXPECT_TRUE(contents.apps.empty());
+}
+
+TEST_F(CliTest, ShowsLetterCaseStrengthForSingleAndMixedCasePasswords)
+{
+    Safe::Safe{m_appDir, "Work"};
+
+    const CliResult result = runCli(
+        "2\n1\n1\nLower.vt\nabcdefgh\nabcdefgh\n"
+        "1\nMixed.vt\nAbcdefgh\nAbcdefgh\n"
+        "0\n0\n");
+
+    EXPECT_EQ(result.exitCode, 0);
+    ASSERT_TRUE(fs::is_regular_file(m_appDir / "Work" / "Lower.vt"));
+    ASSERT_TRUE(fs::is_regular_file(m_appDir / "Work" / "Mixed.vt"));
+    EXPECT_NE(result.output.find("Case: \x1b[31mWeak\x1b[0m (lowercase only)"),
+        std::string::npos);
+    EXPECT_NE(result.output.find("Case: \x1b[32mStrong\x1b[0m (uppercase and lowercase)"),
+        std::string::npos);
 }
 
 TEST_F(CliTest, MismatchedPasswordsAskToRetryAndSucceed)
@@ -641,6 +671,7 @@ TEST_F(CliTest, MismatchedPasswordsAskToRetryAndSucceed)
     // Each of the two attempts shows strength only for the initial entry, never confirmation.
     EXPECT_EQ(countOccurrences(result.output, "Length: "), 2u);
     EXPECT_EQ(countOccurrences(result.output, "Content: "), 2u);
+    EXPECT_EQ(countOccurrences(result.output, "Case: "), 2u);
     EXPECT_EQ(countOccurrences(result.output, "Confirm the password for the new safe: "), 2u);
 
     const Safe::SafeContents contents = Safe::SafeFile::load(m_appDir / "Work" / "Retry.vt", "first-pass");
@@ -739,6 +770,7 @@ TEST_F(CliTest, OpenedSafeOffersAppListAndAddApp)
     // and not when opening the safe.
     EXPECT_EQ(countOccurrences(result.output, "Length: "), 1u);
     EXPECT_EQ(countOccurrences(result.output, "Content: "), 1u);
+    EXPECT_EQ(countOccurrences(result.output, "Case: "), 1u);
 
     const Safe::SafeContents contents = Safe::SafeFile::load(m_appDir / "Work" / "safe.vt", "vault-pass");
     ASSERT_EQ(contents.apps.size(), 1u);
@@ -837,6 +869,7 @@ TEST_F(CliTest, MismatchedAppPasswordsAskToRetryAndSucceed)
     // Strength is shown for each initial entry attempt, never for confirmations.
     EXPECT_EQ(countOccurrences(result.output, "Length: "), 2u);
     EXPECT_EQ(countOccurrences(result.output, "Content: "), 2u);
+    EXPECT_EQ(countOccurrences(result.output, "Case: "), 2u);
     EXPECT_EQ(countOccurrences(result.output, "Enter a password for app [GitHub]: "), 2u);
     EXPECT_EQ(countOccurrences(result.output, "Confirm the password for app [GitHub]: "), 2u);
 
@@ -1013,6 +1046,7 @@ TEST_F(CliTest, GeneratedPasswordsMatchSelectedDifficulty)
     EXPECT_EQ(countOccurrences(result.output, "Accept this password? (y/n): "), 3u);
     EXPECT_EQ(countOccurrences(result.output, "Length: "), 3u);
     EXPECT_EQ(countOccurrences(result.output, "Content: "), 3u);
+    EXPECT_EQ(countOccurrences(result.output, "Case: "), 3u);
     EXPECT_EQ(countOccurrences(result.output, "Confirm the password for app ["), 0u);
     EXPECT_NE(result.output.find("Added app [GenWeak] to safe [safe.vt]"), std::string::npos);
     EXPECT_NE(result.output.find("Added app [GenMedium] to safe [safe.vt]"), std::string::npos);
@@ -1032,16 +1066,20 @@ TEST_F(CliTest, GeneratedPasswordsMatchSelectedDifficulty)
     EXPECT_EQ(weak.size(), 7u);
     EXPECT_EQ(weakStrength.lengthLevel, Core::StrengthLevel::Weak);
     EXPECT_EQ(weakStrength.contentLevel, Core::StrengthLevel::Weak);
+    EXPECT_EQ(weakStrength.caseLevel, Core::StrengthLevel::Weak);
     EXPECT_TRUE(weakStrength.hasLetters);
     EXPECT_FALSE(weakStrength.hasNumbers);
     EXPECT_FALSE(weakStrength.hasSymbols);
     EXPECT_NE(result.output.find("Generated password: " + weak), std::string::npos);
+    EXPECT_NE(result.output.find("Case: \x1b[31mWeak\x1b[0m (lowercase only)"),
+        std::string::npos);
 
     const std::string medium = contents.apps.at("GenMedium").password;
     const Core::PasswordStrength mediumStrength = Core::evaluatePasswordStrength(medium);
     EXPECT_EQ(medium.size(), 10u);
     EXPECT_EQ(mediumStrength.lengthLevel, Core::StrengthLevel::Medium);
     EXPECT_EQ(mediumStrength.contentLevel, Core::StrengthLevel::Medium);
+    EXPECT_EQ(mediumStrength.caseLevel, Core::StrengthLevel::Strong);
     EXPECT_TRUE(mediumStrength.hasLetters);
     EXPECT_TRUE(mediumStrength.hasNumbers);
     EXPECT_FALSE(mediumStrength.hasSymbols);
@@ -1052,10 +1090,13 @@ TEST_F(CliTest, GeneratedPasswordsMatchSelectedDifficulty)
     EXPECT_EQ(strong.size(), 16u);
     EXPECT_EQ(strongStrength.lengthLevel, Core::StrengthLevel::Strong);
     EXPECT_EQ(strongStrength.contentLevel, Core::StrengthLevel::Strong);
+    EXPECT_EQ(strongStrength.caseLevel, Core::StrengthLevel::Strong);
     EXPECT_TRUE(strongStrength.hasLetters);
     EXPECT_TRUE(strongStrength.hasNumbers);
     EXPECT_TRUE(strongStrength.hasSymbols);
     EXPECT_NE(result.output.find("Generated password: " + strong), std::string::npos);
+    EXPECT_EQ(countOccurrences(result.output,
+        "Case: \x1b[32mStrong\x1b[0m (uppercase and lowercase)"), 2u);
 }
 
 TEST_F(CliTest, GeneratedPasswordCanBeRejectedAndRegenerated)

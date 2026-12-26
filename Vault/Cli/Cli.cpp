@@ -44,8 +44,8 @@ namespace Cli
     constexpr std::string_view RESTORE_CURSOR{"\x1b" "8"};
     constexpr std::string_view ERASE_LINE{"\x1b[2K"};
     constexpr std::string_view ERASE_TO_LINE_END{"\x1b[K"};
-    // The strength meter always occupies exactly two rows above the prompt.
-    constexpr std::string_view MOVE_UP_TWO_LINES{"\x1b[2A"};
+    // The strength meter always occupies exactly three rows above the prompt.
+    constexpr std::string_view MOVE_UP_THREE_LINES{"\x1b[3A"};
 
 #ifdef _WIN32
     ////////////////////////////////////////////////////////////////////////////////
@@ -1061,6 +1061,7 @@ namespace Cli
             m_out << "\nGenerated password: " << generated << "\n";
             m_out << formatLengthStrength(strength) << "\n";
             m_out << formatContentStrength(strength) << "\n";
+            m_out << formatCaseStrength(strength) << "\n";
 
             for (;;)
             {
@@ -1106,6 +1107,7 @@ namespace Cli
                 m_out << '\n'
                       << formatLengthStrength(initial) << '\n'
                       << formatContentStrength(initial) << '\n'
+                      << formatCaseStrength(initial) << '\n'
                       << prompt;
             }
             else
@@ -1135,6 +1137,7 @@ namespace Cli
             m_out << '\n'
                   << formatLengthStrength(strength) << '\n'
                   << formatContentStrength(strength) << '\n'
+                  << formatCaseStrength(strength) << '\n'
                   << prompt << '\n';
         }
         else
@@ -1181,9 +1184,10 @@ namespace Cli
             if (showStrength)
             {
                 const Core::PasswordStrength strength = Core::evaluatePasswordStrength(password);
-                m_out << RESTORE_CURSOR << '\r' << MOVE_UP_TWO_LINES
+                m_out << RESTORE_CURSOR << '\r' << MOVE_UP_THREE_LINES
                       << ERASE_LINE << formatLengthStrength(strength) << '\n'
-                      << ERASE_LINE << formatContentStrength(strength)
+                      << ERASE_LINE << formatContentStrength(strength) << '\n'
+                      << ERASE_LINE << formatCaseStrength(strength)
                       << RESTORE_CURSOR;
             }
             else

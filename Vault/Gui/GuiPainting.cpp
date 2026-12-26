@@ -1,9 +1,11 @@
 #include "GuiPainting.h"
 
 #include <string>
+#include <string_view>
 
 #include "GuiText.h"
 #include "GuiTheme.h"
+#include "PasswordStrengthText.h"
 #include "VaultAppConstants.h"
 
 namespace Gui
@@ -38,6 +40,10 @@ namespace Gui
         else if (control == state.contentStrengthCtrl)
         {
             SetTextColor(deviceContext, strengthColor(state.contentLevel, state.darkMode));
+        }
+        else if (control == state.caseStrengthCtrl)
+        {
+            SetTextColor(deviceContext, strengthColor(state.caseLevel, state.darkMode));
         }
         else
         {
@@ -121,6 +127,64 @@ namespace Gui
         if (oldFont != nullptr)
         {
             SelectObject(deviceContext, oldFont);
+        }
+        return 1;
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    LRESULT drawContentStrength(const DRAWITEMSTRUCT& item,
+        const Core::PasswordStrength& strength, bool darkMode, HBRUSH windowBrush)
+    {
+        if (item.hDC == nullptr)
+        {
+            return 0;
+        }
+
+        const ThemeColors& colors = themeColors(darkMode);
+        const RECT contentRect = item.rcItem;
+        if (windowBrush != nullptr)
+        {
+            FillRect(item.hDC, &contentRect, windowBrush);
+        }
+        SetBkMode(item.hDC, TRANSPARENT);
+
+        HFONT font = reinterpret_cast<HFONT>(SendMessageW(item.hwndItem, WM_GETFONT, 0, 0));
+        HGDIOBJ oldFont = font == nullptr ? nullptr : SelectObject(item.hDC, font);
+
+        int x = contentRect.left;
+        for (const Core::StrengthTextSegment& segment : Core::contentStrengthSegments(strength))
+        {
+            COLORREF color = colors.text;
+            switch (segment.style)
+            {
+            case Core::StrengthTextStyle::Normal:
+                color = colors.text;
+                break;
+            case Core::StrengthTextStyle::Level:
+                color = strengthColor(strength.contentLevel, darkMode);
+                break;
+            case Core::StrengthTextStyle::Present:
+                color = colors.strong;
+                break;
+            case Core::StrengthTextStyle::Absent:
+                color = colors.weak;
+                break;
+            }
+
+            const std::wstring wideText = widen(segment.text);
+            SetTextColor(item.hDC, color);
+            SIZE textSize{};
+            GetTextExtentPoint32W(item.hDC, wideText.c_str(),
+                static_cast<int>(wideText.size()), &textSize);
+            RECT textRect{x, contentRect.top, contentRect.right, contentRect.bottom};
+            DrawTextW(item.hDC, wideText.c_str(), static_cast<int>(wideText.size()), &textRect,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            x += textSize.cx;
+        }
+
+        if (oldFont != nullptr)
+        {
+            SelectObject(item.hDC, oldFont);
         }
         return 1;
     }

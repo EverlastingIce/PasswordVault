@@ -21,6 +21,8 @@ namespace Gui
         Core::StrengthLevel lengthLevel{Core::StrengthLevel::Weak};
         HWND contentStrengthCtrl{nullptr};
         Core::StrengthLevel contentLevel{Core::StrengthLevel::Weak};
+        HWND caseStrengthCtrl{nullptr};
+        Core::StrengthLevel caseLevel{Core::StrengthLevel::Weak};
     };
 
     [[nodiscard]] LRESULT colorStaticControl(HDC deviceContext, HWND control,
@@ -28,4 +30,7 @@ namespace Gui
 
     [[nodiscard]] LRESULT drawOwnerDrawnButton(const DRAWITEMSTRUCT& item, bool darkMode,
         bool keyboardNavigation, bool primary, HBRUSH windowBrush);
+
+    [[nodiscard]] LRESULT drawContentStrength(const DRAWITEMSTRUCT& item,
+        const Core::PasswordStrength& strength, bool darkMode, HBRUSH windowBrush);
 }
