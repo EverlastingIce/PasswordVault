@@ -13,6 +13,9 @@ FetchContent_MakeAvailable(googletest)
 add_executable(SafeTests SafeTests.cpp)
 target_link_libraries(SafeTests PRIVATE Safe GTest::gtest_main)
 
+add_executable(PasswordPatternTests PasswordPatternTests.cpp)
+target_link_libraries(PasswordPatternTests PRIVATE Core GTest::gtest_main)
+
 if(VAULT_BUILD_CLI)
     add_executable(CliTests CliTests.cpp)
     target_link_libraries(CliTests PRIVATE Cli Safe GTest::gtest_main)
@@ -23,6 +26,7 @@ endif()
 
 include(GoogleTest)
 gtest_discover_tests(SafeTests)
+gtest_discover_tests(PasswordPatternTests)
 if(VAULT_BUILD_CLI)
     gtest_discover_tests(CliTests)
     gtest_discover_tests(PasswordStrengthTests)
