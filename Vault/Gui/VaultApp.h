@@ -16,6 +16,7 @@
 #endif
 #include <windows.h>
 
+#include "PasswordPattern.h"
 #include "PasswordStrength.h"
 #include "SafeFile.h"
 
@@ -161,6 +162,7 @@ namespace Gui
         HWND m_lengthStrengthCtrl{nullptr};
         HWND m_contentStrengthCtrl{nullptr};
         HWND m_caseStrengthCtrl{nullptr};
+        HWND m_patternWarningCtrl{nullptr};
         HWND m_busyLabelCtrl{nullptr};
         HWND m_busyProgressCtrl{nullptr};
         HWND m_initialFocus{nullptr};
@@ -171,6 +173,7 @@ namespace Gui
         bool m_quitWhenDone{false};
         std::string m_busyPrefix;
         Core::PasswordStrength m_strength;
+        Core::PasswordPatternResult m_patterns;
         Screen m_screen{Screen::MainMenu};
         std::string m_notice;
         std::filesystem::path m_currentFolder;

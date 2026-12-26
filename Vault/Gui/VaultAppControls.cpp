@@ -2,6 +2,7 @@
 
 #include "GuiText.h"
 #include "GuiTheme.h"
+#include "PasswordPatternText.h"
 #include "PasswordStrengthText.h"
 #include "VaultAppConstants.h"
 
@@ -11,7 +12,7 @@ namespace Gui
     void VaultApp::updateStrengthDisplay()
     {
         if (m_lengthStrengthCtrl == nullptr || m_contentStrengthCtrl == nullptr ||
-            m_caseStrengthCtrl == nullptr)
+            m_caseStrengthCtrl == nullptr || m_patternWarningCtrl == nullptr)
         {
             return;
         }
@@ -20,13 +21,16 @@ namespace Gui
             ? editText(ID_GENERATED_PASSWORD_EDIT)
             : editText(ID_PASSWORD_EDIT);
         m_strength = Core::evaluatePasswordStrength(password);
+        m_patterns = Core::checkPasswordPatterns(password);
 
         setControlText(m_lengthStrengthCtrl, Core::formatLengthStrength(m_strength));
         setControlText(m_contentStrengthCtrl, Core::formatContentStrength(m_strength));
         setControlText(m_caseStrengthCtrl, Core::formatCaseStrength(m_strength));
+        setControlText(m_patternWarningCtrl, Core::formatPatternWarning(m_patterns));
         InvalidateRect(m_lengthStrengthCtrl, nullptr, TRUE);
         InvalidateRect(m_contentStrengthCtrl, nullptr, TRUE);
         InvalidateRect(m_caseStrengthCtrl, nullptr, TRUE);
+        InvalidateRect(m_patternWarningCtrl, nullptr, TRUE);
     }
 
     ////////////////////////////////////////////////////////////////////////////////
@@ -68,6 +72,7 @@ namespace Gui
         m_lengthStrengthCtrl = nullptr;
         m_contentStrengthCtrl = nullptr;
         m_caseStrengthCtrl = nullptr;
+        m_patternWarningCtrl = nullptr;
         m_busyLabelCtrl = nullptr;
         m_busyProgressCtrl = nullptr;
         m_initialFocus = nullptr;

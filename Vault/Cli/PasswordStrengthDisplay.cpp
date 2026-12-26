@@ -2,6 +2,7 @@
 
 #include <string_view>
 
+#include "PasswordPatternText.h"
 #include "PasswordStrengthText.h"
 
 namespace Cli
@@ -65,5 +66,11 @@ namespace Cli
     std::string formatCaseStrength(const Core::PasswordStrength& strength)
     {
         return Core::formatCaseStrength(strength, colorFor(strength.caseLevel), COLOR_RESET);
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    std::string formatPatternWarning(const Core::PasswordPatternResult& result)
+    {
+        return Core::formatPatternWarning(result, COLOR_YELLOW, COLOR_RESET);
     }
 }

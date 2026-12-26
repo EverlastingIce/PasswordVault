@@ -248,7 +248,9 @@ namespace Gui
             .contentStrengthCtrl = m_contentStrengthCtrl,
             .contentLevel = m_strength.contentLevel,
             .caseStrengthCtrl = m_caseStrengthCtrl,
-            .caseLevel = m_strength.caseLevel
+            .caseLevel = m_strength.caseLevel,
+            .patternWarningCtrl = m_patternWarningCtrl,
+            .hasPatternWarning = m_patterns.hasWarnings()
         };
         return colorStaticControl(deviceContext, control, state);
     }

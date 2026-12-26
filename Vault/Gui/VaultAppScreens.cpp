@@ -98,6 +98,8 @@ namespace Gui
         m_contentStrengthCtrl = addContentStrengthLabel(MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
         y += 20;
         m_caseStrengthCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
+        y += 20;
+        m_patternWarningCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
         y += 28;
 
         addLabel("Confirm the password for the new safe:", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 22);
@@ -300,16 +302,18 @@ namespace Gui
         m_contentStrengthCtrl = addContentStrengthLabel(MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 16);
         y += 16;
         m_caseStrengthCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 16);
-        y += 18;
+        y += 16;
+        m_patternWarningCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 16);
+        y += 16;
 
         addLabel("Confirm the password for " + appDescription + ":", MARGIN, y,
             CLIENT_WIDTH - 2 * MARGIN, 20);
         addEdit(ID_CONFIRM_EDIT, MARGIN, y + 20, 420, 24, true);
-        y += 48;
+        y += 46;
 
         addLabel("Additional information:", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
-        addMultilineEdit(ID_ADDITIONAL_INFO_EDIT, MARGIN, y + 20, CLIENT_WIDTH - 2 * MARGIN, 48);
-        y += 70;
+        addMultilineEdit(ID_ADDITIONAL_INFO_EDIT, MARGIN, y + 20, CLIENT_WIDTH - 2 * MARGIN, 36);
+        y += 58;
 
         const HWND confirmButton = addButton(editing ? "Save changes" : "Add app", ID_CONFIRM,
             centeredX(150), y, 150, BUTTON_HEIGHT, true);
@@ -351,7 +355,7 @@ namespace Gui
             ? "Choose a difficulty for the new app password:"
             : "Choose a difficulty for app [" + appName + "]:";
         addLabel(instruction, MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 22);
-        y += 28;
+        y += 26;
 
         const int buttonX = centeredX(420);
         m_initialFocus = addButton(Core::passwordDifficultyLabel(Core::StrengthLevel::Weak),
@@ -366,16 +370,18 @@ namespace Gui
 
         addLabel("Generated password (you can edit it):", MARGIN, y,
             CLIENT_WIDTH - 2 * MARGIN, 22);
-        y += 24;
+        y += 22;
         addEdit(ID_GENERATED_PASSWORD_EDIT, MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, FIELD_HEIGHT);
-        y += 32;
+        y += 28;
 
         m_lengthStrengthCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
         y += 20;
         m_contentStrengthCtrl = addContentStrengthLabel(MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
         y += 20;
         m_caseStrengthCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
-        y += 30;
+        y += 20;
+        m_patternWarningCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
+        y += 24;
 
         const HWND acceptButton = addButton("Accept password", ID_ACCEPT_GENERATED,
             centeredX(220), y, 220, BUTTON_HEIGHT, true);
@@ -384,7 +390,7 @@ namespace Gui
             EnableWindow(acceptButton, FALSE);
         }
         addLabel("Select a difficulty to generate; edit the password above if needed.",
-            MARGIN, y + 44, CLIENT_WIDTH - 2 * MARGIN, 22);
+            MARGIN, y + 38, CLIENT_WIDTH - 2 * MARGIN, 22);
         updateGeneratedPasswordDisplay();
     }
 }

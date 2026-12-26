@@ -4,6 +4,7 @@
 #include <string_view>
 #include <utility>
 
+#include "PasswordPattern.h"
 #include "SecureRandom.h"
 
 namespace Core
@@ -59,7 +60,7 @@ namespace Core
     }
 
     ////////////////////////////////////////////////////////////////////////////////
-    std::string generatePassword(StrengthLevel difficulty)
+    static std::string generateCandidate(StrengthLevel difficulty)
     {
         std::string password;
         password.reserve(STRONG_LENGTH);
@@ -96,6 +97,17 @@ namespace Core
         }
 
         shuffle(password);
+        return password;
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    std::string generatePassword(StrengthLevel difficulty)
+    {
+        std::string password;
+        do
+        {
+            password = generateCandidate(difficulty);
+        } while (checkPasswordPatterns(password).hasWarnings());
         return password;
     }
 

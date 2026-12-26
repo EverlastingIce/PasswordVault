@@ -7,6 +7,8 @@
 #include <vector>
 
 #include "PasswordGenerator.h"
+#include "PasswordPattern.h"
+#include "PasswordPatternText.h"
 #include "PasswordStrength.h"
 #include "PasswordStrengthDisplay.h"
 #include "PasswordStrengthText.h"
@@ -353,4 +355,31 @@ TEST(PasswordGeneratorTest, GeneratedPasswordsAreRandomized)
     }
 
     EXPECT_GT(generated.size(), 1u);
+}
+
+TEST(PasswordGeneratorTest, GeneratedPasswordsHaveNoPatternWarnings)
+{
+    const Core::StrengthLevel difficulties[]{
+        Core::StrengthLevel::Weak,
+        Core::StrengthLevel::Medium,
+        Core::StrengthLevel::Strong
+    };
+    for (const Core::StrengthLevel difficulty : difficulties)
+    {
+        for (int attempt = 0; attempt < 100; ++attempt)
+        {
+            const std::string password = Core::generatePassword(difficulty);
+            EXPECT_FALSE(Core::checkPasswordPatterns(password).hasWarnings()) << password;
+        }
+    }
+}
+
+TEST(PasswordPatternDisplayTest, CliFormatsPatternWarningInYellow)
+{
+    EXPECT_EQ(Cli::formatPatternWarning(Core::checkPasswordPatterns("")),
+        "Pattern: None");
+    EXPECT_EQ(Cli::formatPatternWarning(Core::checkPasswordPatterns("p@ssw0rd")),
+        "Pattern: \x1b[33mWarning (Contains a common password or word)\x1b[0m");
+    EXPECT_EQ(Cli::formatPatternWarning(Core::checkPasswordPatterns("password9876")),
+        "Pattern: \x1b[33mWarning (Contains a common password or word (+1 more))\x1b[0m");
 }

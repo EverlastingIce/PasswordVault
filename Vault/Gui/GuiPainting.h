@@ -23,6 +23,8 @@ namespace Gui
         Core::StrengthLevel contentLevel{Core::StrengthLevel::Weak};
         HWND caseStrengthCtrl{nullptr};
         Core::StrengthLevel caseLevel{Core::StrengthLevel::Weak};
+        HWND patternWarningCtrl{nullptr};
+        bool hasPatternWarning{};
     };
 
     [[nodiscard]] LRESULT colorStaticControl(HDC deviceContext, HWND control,

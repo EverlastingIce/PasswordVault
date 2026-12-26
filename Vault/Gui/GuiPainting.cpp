@@ -45,6 +45,10 @@ namespace Gui
         {
             SetTextColor(deviceContext, strengthColor(state.caseLevel, state.darkMode));
         }
+        else if (control == state.patternWarningCtrl)
+        {
+            SetTextColor(deviceContext, state.hasPatternWarning ? colors.medium : colors.text);
+        }
         else
         {
             SetTextColor(deviceContext, colors.text);

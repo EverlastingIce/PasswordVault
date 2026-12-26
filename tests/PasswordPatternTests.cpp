@@ -3,6 +3,7 @@
 #include <string>
 
 #include "PasswordPattern.h"
+#include "PasswordPatternText.h"
 #include "PasswordStrength.h"
 
 TEST(PasswordPatternTest, EmptyAndUnpatternedPasswordsHaveNoWarnings)
@@ -257,4 +258,18 @@ TEST(PasswordPatternTest, DoesNotChangePasswordStrength)
     EXPECT_EQ(before.lengthLevel, Core::StrengthLevel::Medium);
     EXPECT_EQ(before.contentLevel, Core::StrengthLevel::Strong);
     EXPECT_EQ(before.caseLevel, Core::StrengthLevel::Strong);
+}
+
+TEST(PasswordPatternTest, FormatsPatternWarningSummary)
+{
+    EXPECT_EQ(Core::formatPatternWarning(Core::checkPasswordPatterns("")),
+        "Pattern: None");
+    EXPECT_EQ(Core::formatPatternWarning(
+        Core::checkPasswordPatterns("Tr7!vQ9@xLp2#Ez")), "Pattern: None");
+    EXPECT_EQ(Core::formatPatternWarning(Core::checkPasswordPatterns("p@ssw0rd")),
+        "Pattern: Warning (Contains a common password or word)");
+    EXPECT_EQ(Core::formatPatternWarning(Core::checkPasswordPatterns("password9876")),
+        "Pattern: Warning (Contains a common password or word (+1 more))");
+    EXPECT_EQ(Core::formatPatternWarning(Core::checkPasswordPatterns("password"), "[", "]"),
+        "Pattern: [Warning (Contains a common password or word)]");
 }

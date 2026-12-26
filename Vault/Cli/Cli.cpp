@@ -28,6 +28,7 @@
 #endif
 
 #include "PasswordGenerator.h"
+#include "PasswordPattern.h"
 #include "PasswordStrength.h"
 #include "PasswordStrengthDisplay.h"
 #include "ProgressBar.h"
@@ -44,8 +45,8 @@ namespace Cli
     constexpr std::string_view RESTORE_CURSOR{"\x1b" "8"};
     constexpr std::string_view ERASE_LINE{"\x1b[2K"};
     constexpr std::string_view ERASE_TO_LINE_END{"\x1b[K"};
-    // The strength meter always occupies exactly three rows above the prompt.
-    constexpr std::string_view MOVE_UP_THREE_LINES{"\x1b[3A"};
+    // The strength meter always occupies exactly four rows above the prompt.
+    constexpr std::string_view MOVE_UP_FOUR_LINES{"\x1b[4A"};
 
 #ifdef _WIN32
     ////////////////////////////////////////////////////////////////////////////////
@@ -1058,10 +1059,12 @@ namespace Cli
             }
 
             const Core::PasswordStrength strength = Core::evaluatePasswordStrength(generated);
+            const Core::PasswordPatternResult patterns = Core::checkPasswordPatterns(generated);
             m_out << "\nGenerated password: " << generated << "\n";
             m_out << formatLengthStrength(strength) << "\n";
             m_out << formatContentStrength(strength) << "\n";
             m_out << formatCaseStrength(strength) << "\n";
+            m_out << formatPatternWarning(patterns) << "\n";
 
             for (;;)
             {
@@ -1104,10 +1107,13 @@ namespace Cli
                 // Draw the initial strength rows above the prompt so the prompt line
                 // stays last and typing happens directly after the colon.
                 const Core::PasswordStrength initial = Core::evaluatePasswordStrength(password);
+                const Core::PasswordPatternResult initialPatterns =
+                    Core::checkPasswordPatterns(password);
                 m_out << '\n'
                       << formatLengthStrength(initial) << '\n'
                       << formatContentStrength(initial) << '\n'
                       << formatCaseStrength(initial) << '\n'
+                      << formatPatternWarning(initialPatterns) << '\n'
                       << prompt;
             }
             else
@@ -1132,12 +1138,14 @@ namespace Cli
         if (showStrength)
         {
             const Core::PasswordStrength strength = Core::evaluatePasswordStrength(password);
+            const Core::PasswordPatternResult patterns = Core::checkPasswordPatterns(password);
             // Non-interactive streams cannot redraw in place, so emit the final
             // strength rows above the prompt to match the interactive layout.
             m_out << '\n'
                   << formatLengthStrength(strength) << '\n'
                   << formatContentStrength(strength) << '\n'
                   << formatCaseStrength(strength) << '\n'
+                  << formatPatternWarning(patterns) << '\n'
                   << prompt << '\n';
         }
         else
@@ -1184,10 +1192,12 @@ namespace Cli
             if (showStrength)
             {
                 const Core::PasswordStrength strength = Core::evaluatePasswordStrength(password);
-                m_out << RESTORE_CURSOR << '\r' << MOVE_UP_THREE_LINES
+                const Core::PasswordPatternResult patterns = Core::checkPasswordPatterns(password);
+                m_out << RESTORE_CURSOR << '\r' << MOVE_UP_FOUR_LINES
                       << ERASE_LINE << formatLengthStrength(strength) << '\n'
                       << ERASE_LINE << formatContentStrength(strength) << '\n'
-                      << ERASE_LINE << formatCaseStrength(strength)
+                      << ERASE_LINE << formatCaseStrength(strength) << '\n'
+                      << ERASE_LINE << formatPatternWarning(patterns)
                       << RESTORE_CURSOR;
             }
             else
