@@ -9,6 +9,8 @@
 #include <utility>
 #include <vector>
 
+#include "StringUtils.h"
+
 namespace Core
 {
     static constexpr std::string_view WARNING_COMMON_PASSWORD{
@@ -66,41 +68,6 @@ namespace Core
         int row{};
         int column{};
     };
-
-    ////////////////////////////////////////////////////////////////////////////////
-    static char asciiLower(char character)
-    {
-        if (character >= 'A' && character <= 'Z')
-        {
-            return static_cast<char>(character - 'A' + 'a');
-        }
-        return character;
-    }
-
-    ////////////////////////////////////////////////////////////////////////////////
-    static bool isAsciiDigit(char character)
-    {
-        return character >= '0' && character <= '9';
-    }
-
-    ////////////////////////////////////////////////////////////////////////////////
-    static bool isAsciiLetter(char character)
-    {
-        return (character >= 'a' && character <= 'z') ||
-            (character >= 'A' && character <= 'Z');
-    }
-
-    ////////////////////////////////////////////////////////////////////////////////
-    static std::string lowercase(std::string_view text)
-    {
-        std::string result;
-        result.reserve(text.size());
-        for (const char character : text)
-        {
-            result.push_back(asciiLower(character));
-        }
-        return result;
-    }
 
     ////////////////////////////////////////////////////////////////////////////////
     static char leetReplacement(char character)
@@ -188,39 +155,36 @@ namespace Core
     }
 
     ////////////////////////////////////////////////////////////////////////////////
+    static void appendWordOccurrences(std::string_view password, std::string_view haystack,
+        std::string_view word, std::vector<PatternMatch>& candidates)
+    {
+        std::size_t position = haystack.find(word, 0);
+        while (position != std::string_view::npos)
+        {
+            const std::size_t end = position + word.size();
+            candidates.push_back({position, end, {PasswordPatternKind::CommonPassword,
+                std::string(password.substr(position, word.size())),
+                std::string(WARNING_COMMON_PASSWORD)}});
+            position = haystack.find(word, position + 1);
+        }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
     static void collectCommonWordMatches(std::string_view password,
         std::vector<PatternMatch>& accepted)
     {
-        const std::string rawLower = lowercase(password);
+        const std::string rawLower = toLowerAscii(password);
         const std::string normalized = normalizeLeetspeak(password);
         std::vector<PatternMatch> candidates;
 
         for (const std::string_view word : COMMON_WORDS)
         {
-            std::size_t position = rawLower.find(word, 0);
-            while (position != std::string::npos)
-            {
-                const std::size_t end = position + word.size();
-                candidates.push_back({position, end, {PasswordPatternKind::CommonPassword,
-                    std::string(password.substr(position, word.size())),
-                    std::string(WARNING_COMMON_PASSWORD)}});
-                position = rawLower.find(word, position + 1);
-            }
-
+            appendWordOccurrences(password, rawLower, word, candidates);
             if (!isAlphabeticWord(word))
             {
                 continue;
             }
-            const std::string normalizedWord = normalizeLeetspeak(word);
-            position = normalized.find(normalizedWord, 0);
-            while (position != std::string::npos)
-            {
-                const std::size_t end = position + normalizedWord.size();
-                candidates.push_back({position, end, {PasswordPatternKind::CommonPassword,
-                    std::string(password.substr(position, normalizedWord.size())),
-                    std::string(WARNING_COMMON_PASSWORD)}});
-                position = normalized.find(normalizedWord, position + 1);
-            }
+            appendWordOccurrences(password, normalized, normalizeLeetspeak(word), candidates);
         }
 
         std::sort(candidates.begin(), candidates.end(),
@@ -425,7 +389,7 @@ namespace Core
     static void collectRepeatedChunks(std::string_view password,
         std::vector<PatternMatch>& accepted)
     {
-        const std::string lower = lowercase(password);
+        const std::string lower = toLowerAscii(password);
         const std::size_t length = password.size();
         std::size_t index = 0;
         while (index + 6 <= length)

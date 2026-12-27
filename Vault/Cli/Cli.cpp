@@ -1,8 +1,5 @@
 #include "Cli.h"
 
-#include <algorithm>
-#include <cctype>
-#include <charconv>
 #include <cstddef>
 #include <cstdio>
 #include <exception>
@@ -11,7 +8,6 @@
 #include <ostream>
 #include <stdexcept>
 #include <string_view>
-#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -70,13 +66,7 @@ namespace Cli
     ////////////////////////////////////////////////////////////////////////////////
     static std::string normalizedAnswer(std::string_view answer)
     {
-        std::string normalized = Core::trim(answer);
-        std::transform(normalized.begin(), normalized.end(), normalized.begin(),
-            [](unsigned char character)
-            {
-                return static_cast<char>(std::tolower(character));
-            });
-        return normalized;
+        return Core::toLowerAscii(Core::trim(answer));
     }
 
     ////////////////////////////////////////////////////////////////////////////////
@@ -1395,22 +1385,13 @@ namespace Cli
             return InputStatus::EndOfInput;
         }
 
-        line = Core::trim(line);
-        if (line.empty())
+        const auto parsed = Core::parseInteger(line);
+        if (!parsed)
         {
             return InputStatus::Invalid;
         }
 
-        int parsed = 0;
-        const char* begin = line.data();
-        const char* end = line.data() + line.size();
-        const auto [pointer, errorCode] = std::from_chars(begin, end, parsed);
-        if (errorCode != std::errc{} || pointer != end)
-        {
-            return InputStatus::Invalid;
-        }
-
-        value = parsed;
+        value = *parsed;
         return InputStatus::Ok;
     }
 }

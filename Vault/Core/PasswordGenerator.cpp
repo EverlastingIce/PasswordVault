@@ -1,5 +1,6 @@
 #include "PasswordGenerator.h"
 
+#include <array>
 #include <cstdint>
 #include <stdexcept>
 #include <string_view>
@@ -17,6 +18,12 @@ namespace Core
     constexpr std::string_view UPPERCASE_CHARACTERS{"ABCDEFGHIJKLMNOPQRSTUVWXYZ"};
     constexpr std::string_view NUMBER_CHARACTERS{"0123456789"};
     constexpr std::string_view SYMBOL_CHARACTERS{"!@#$%^&*()-_=+[]{};:,.?"};
+
+    struct CharacterCategory
+    {
+        std::string_view characters;
+        bool selected;
+    };
 
     ////////////////////////////////////////////////////////////////////////////////
     static std::uint32_t randomValue()
@@ -68,6 +75,43 @@ namespace Core
     }
 
     ////////////////////////////////////////////////////////////////////////////////
+    static std::array<CharacterCategory, 4> characterCategories(
+        const PasswordGenerationOptions& options)
+    {
+        return {{
+            {LOWERCASE_CHARACTERS, options.includeLowercase},
+            {UPPERCASE_CHARACTERS, options.includeUppercase},
+            {NUMBER_CHARACTERS, options.includeNumbers},
+            {SYMBOL_CHARACTERS, options.includeSymbols}
+        }};
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    static std::string buildAllowedCharacters(
+        const std::array<CharacterCategory, 4>& categories)
+    {
+        std::size_t totalSize = 0;
+        for (const CharacterCategory& category : categories)
+        {
+            if (category.selected)
+            {
+                totalSize += category.characters.size();
+            }
+        }
+
+        std::string allowed;
+        allowed.reserve(totalSize);
+        for (const CharacterCategory& category : categories)
+        {
+            if (category.selected)
+            {
+                allowed += category.characters;
+            }
+        }
+        return allowed;
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
     static void validateGenerationOptions(const PasswordGenerationOptions& options)
     {
         if (options.length < MIN_GENERATED_PASSWORD_LENGTH ||
@@ -91,31 +135,17 @@ namespace Core
     }
 
     ////////////////////////////////////////////////////////////////////////////////
-    static std::string generateCandidate(const PasswordGenerationOptions& options)
+    static std::string generateCandidate(const PasswordGenerationOptions& options,
+        std::string_view allowed, const std::array<CharacterCategory, 4>& categories)
     {
         std::string password;
         password.reserve(options.length);
-        std::string allowed;
-
-        if (options.includeLowercase)
+        for (const CharacterCategory& category : categories)
         {
-            allowed += LOWERCASE_CHARACTERS;
-            password.push_back(randomCharacter(LOWERCASE_CHARACTERS));
-        }
-        if (options.includeUppercase)
-        {
-            allowed += UPPERCASE_CHARACTERS;
-            password.push_back(randomCharacter(UPPERCASE_CHARACTERS));
-        }
-        if (options.includeNumbers)
-        {
-            allowed += NUMBER_CHARACTERS;
-            password.push_back(randomCharacter(NUMBER_CHARACTERS));
-        }
-        if (options.includeSymbols)
-        {
-            allowed += SYMBOL_CHARACTERS;
-            password.push_back(randomCharacter(SYMBOL_CHARACTERS));
+            if (category.selected)
+            {
+                password.push_back(randomCharacter(category.characters));
+            }
         }
 
         while (password.size() < options.length)
@@ -132,10 +162,12 @@ namespace Core
     {
         validateGenerationOptions(options);
 
+        const std::array<CharacterCategory, 4> categories = characterCategories(options);
+        const std::string allowed = buildAllowedCharacters(categories);
         std::string password;
         do
         {
-            password = generateCandidate(options);
+            password = generateCandidate(options, allowed, categories);
         } while (checkPasswordPatterns(password).hasWarnings());
         return password;
     }

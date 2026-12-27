@@ -1,5 +1,5 @@
-add_subdirectory(Safe)
 add_subdirectory(Core)
+add_subdirectory(Safe)
 
 if(VAULT_BUILD_CLI)
     add_subdirectory(Cli)

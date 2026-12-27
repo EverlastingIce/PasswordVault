@@ -1,6 +1,5 @@
 #include "VaultApp.h"
 
-#include <charconv>
 #include <cstring>
 #include <exception>
 #include <string>
@@ -460,14 +459,10 @@ namespace Gui
     ////////////////////////////////////////////////////////////////////////////////
     void VaultApp::generateComplexPassword()
     {
-        const std::string lengthText = Core::trim(editText(ID_GENERATOR_LENGTH_EDIT));
-        const char* begin = lengthText.data();
-        const char* end = lengthText.data() + lengthText.size();
-        int parsedLength = 0;
-        const auto [pointer, errorCode] = std::from_chars(begin, end, parsedLength);
-        if (lengthText.empty() || errorCode != std::errc{} || pointer != end ||
-            parsedLength < static_cast<int>(Core::MIN_GENERATED_PASSWORD_LENGTH) ||
-            parsedLength > static_cast<int>(Core::MAX_GENERATED_PASSWORD_LENGTH))
+        const auto parsedLength = Core::parseInteger(editText(ID_GENERATOR_LENGTH_EDIT));
+        if (!parsedLength ||
+            *parsedLength < static_cast<int>(Core::MIN_GENERATED_PASSWORD_LENGTH) ||
+            *parsedLength > static_cast<int>(Core::MAX_GENERATED_PASSWORD_LENGTH))
         {
             setNotice("Enter a password length between " +
                 std::to_string(Core::MIN_GENERATED_PASSWORD_LENGTH) + " and " +
@@ -476,7 +471,7 @@ namespace Gui
         }
 
         Core::PasswordGenerationOptions options = m_generatorOptions;
-        options.length = static_cast<std::size_t>(parsedLength);
+        options.length = static_cast<std::size_t>(*parsedLength);
         std::string generated;
         try
         {

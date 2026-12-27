@@ -23,7 +23,4 @@ target_include_directories(monocypher PUBLIC ${monocypher_SOURCE_DIR}/src)
 
 add_library(Safe Safe.cpp SafeFile.cpp Argon2.cpp)
 target_include_directories(Safe PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(Safe PUBLIC nlohmann_json::nlohmann_json PRIVATE monocypher)
-if(WIN32)
-    target_link_libraries(Safe PRIVATE bcrypt)
-endif()
+target_link_libraries(Safe PUBLIC nlohmann_json::nlohmann_json PRIVATE monocypher Core)

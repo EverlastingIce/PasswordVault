@@ -15,17 +15,7 @@
 #include <vector>
 
 #include "Argon2.h"
-
-#ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#include <bcrypt.h>
-#endif
+#include "SecureRandom.h"
 
 namespace Safe
 {
@@ -264,29 +254,6 @@ namespace Safe
         }
 
         return decoded;
-    }
-
-    ////////////////////////////////////////////////////////////////////////////////
-    static void fillRandom(std::uint8_t* buffer, std::size_t size)
-    {
-#ifdef _WIN32
-        if (size > std::numeric_limits<ULONG>::max())
-        {
-            fail("Random byte request is too large");
-        }
-        const NTSTATUS status = BCryptGenRandom(
-            nullptr, buffer, static_cast<ULONG>(size), BCRYPT_USE_SYSTEM_PREFERRED_RNG);
-        if (status < 0)
-        {
-            fail("Failed to generate cryptographically secure random bytes");
-        }
-#else
-        std::ifstream source("/dev/urandom", std::ios::binary);
-        if (!source || !source.read(reinterpret_cast<char*>(buffer), static_cast<std::streamsize>(size)))
-        {
-            fail("Failed to generate cryptographically secure random bytes");
-        }
-#endif
     }
 
     class SensitiveBufferGuard
@@ -681,8 +648,8 @@ namespace Safe
         const KdfParameters kdf{DEFAULT_MEMORY_KIB, DEFAULT_ITERATIONS, DEFAULT_PARALLELISM};
         std::array<std::uint8_t, SALT_BYTES> salt{};
         std::array<std::uint8_t, NONCE_BYTES> nonce{};
-        fillRandom(salt.data(), salt.size());
-        fillRandom(nonce.data(), nonce.size());
+        Core::fillSecureRandom(salt.data(), salt.size());
+        Core::fillSecureRandom(nonce.data(), nonce.size());
 
         std::array<std::uint8_t, KEY_BYTES> key{};
         SensitiveBufferGuard keyGuard{key.data(), key.size()};

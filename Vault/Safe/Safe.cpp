@@ -2,12 +2,12 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <stdexcept>
 #include <system_error>
 #include <utility>
 
 #include "SafeFile.h"
+#include "StringUtils.h"
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -45,8 +45,7 @@ namespace Safe
         {
             baseName.resize(dotPosition);
         }
-        std::transform(baseName.begin(), baseName.end(), baseName.begin(),
-            [](unsigned char character) { return static_cast<char>(std::toupper(character)); });
+        baseName = Core::toUpperAscii(baseName);
 
         constexpr std::array<std::string_view, 4> reservedNames{"CON", "PRN", "AUX", "NUL"};
         for (const std::string_view reserved : reservedNames)
