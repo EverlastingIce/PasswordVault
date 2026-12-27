@@ -9,6 +9,7 @@
 #include "PasswordGenerator.h"
 #include "Safe.h"
 #include "StringUtils.h"
+#include "Validation.h"
 #include "VaultAppConstants.h"
 
 namespace Gui
@@ -165,9 +166,9 @@ namespace Gui
             }
 
             const std::string password = editText(ID_PASSWORD_EDIT);
-            if (password.empty())
+            if (const auto error = Safe::passwordError(password))
             {
-                setNotice("Password cannot be empty.");
+                setNotice(*error);
                 return;
             }
 
@@ -251,28 +252,23 @@ namespace Gui
     {
         const std::string safeName = fileNameText(m_currentSafePath);
         const std::string appName = Core::trim(editText(ID_NAME_EDIT));
-        if (appName.empty())
+        if (const auto error = Safe::appNameError(m_contents, appName, safeName))
         {
-            setNotice("App name cannot be empty.");
-            return;
-        }
-        if (m_contents.apps.contains(appName))
-        {
-            setNotice("An app named [" + appName + "] already exists in safe [" + safeName + "]");
+            setNotice(*error);
             return;
         }
 
         const std::string username = Core::trim(editText(ID_USERNAME_EDIT));
-        if (username.empty())
+        if (const auto error = Safe::usernameError(username))
         {
-            setNotice("Username cannot be empty.");
+            setNotice(*error);
             return;
         }
 
         const std::string password = editText(ID_PASSWORD_EDIT);
-        if (password.empty())
+        if (const auto error = Safe::passwordError(password))
         {
-            setNotice("Password cannot be empty.");
+            setNotice(*error);
             return;
         }
 
@@ -333,24 +329,23 @@ namespace Gui
     {
         const std::string safeName = fileNameText(m_currentSafePath);
         const std::string appName = m_currentAppName;
-        const auto iterator = m_contents.apps.find(appName);
-        if (iterator == m_contents.apps.end())
+        if (const auto error = Safe::missingAppError(m_contents, appName, safeName))
         {
-            setNotice("App [" + appName + "] does not exist in safe [" + safeName + "]");
+            setNotice(*error);
             return;
         }
 
         const std::string username = Core::trim(editText(ID_USERNAME_EDIT));
-        if (username.empty())
+        if (const auto error = Safe::usernameError(username))
         {
-            setNotice("Username cannot be empty.");
+            setNotice(*error);
             return;
         }
 
         const std::string password = editText(ID_PASSWORD_EDIT);
-        if (password.empty())
+        if (const auto error = Safe::passwordError(password))
         {
-            setNotice("Password cannot be empty.");
+            setNotice(*error);
             return;
         }
 

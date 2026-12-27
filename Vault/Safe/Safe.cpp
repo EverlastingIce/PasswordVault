@@ -22,6 +22,13 @@
 namespace Safe
 {
     ////////////////////////////////////////////////////////////////////////////////
+    static bool isSinglePathComponent(const std::filesystem::path& path)
+    {
+        return !path.is_absolute() && !path.has_root_name() &&
+            !path.has_root_directory() && !path.has_parent_path();
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
     static bool hasInvalidNameCharacters(const std::string& name)
     {
         constexpr std::string_view invalidCharacters{"<>:\"/\\|?*"};
@@ -120,11 +127,7 @@ namespace Safe
         }
 
         const std::filesystem::path namePath(fileName);
-        if (namePath.is_absolute() || namePath.has_root_name() || namePath.has_root_directory())
-        {
-            return false;
-        }
-        if (namePath.has_parent_path())
+        if (!isSinglePathComponent(namePath))
         {
             return false;
         }
@@ -153,8 +156,7 @@ namespace Safe
         }
 
         const std::filesystem::path namePath(folderName);
-        if (namePath.is_absolute() || namePath.has_root_name() || namePath.has_root_directory() ||
-            namePath.has_parent_path())
+        if (!isSinglePathComponent(namePath))
         {
             return false;
         }
@@ -174,74 +176,62 @@ namespace Safe
     }
 
     ////////////////////////////////////////////////////////////////////////////////
-    std::vector<std::filesystem::path> Safe::listVaultFolders(const std::filesystem::path& baseDir)
+    template <typename Predicate>
+    static std::vector<std::filesystem::path> listMatchingEntries(
+        const std::filesystem::path& directory, Predicate predicate)
     {
-        std::vector<std::filesystem::path> folders;
+        std::vector<std::filesystem::path> entries;
 
         std::error_code ec;
-        std::filesystem::directory_iterator iterator(baseDir, std::filesystem::directory_options::skip_permission_denied, ec);
+        std::filesystem::directory_iterator iterator(
+            directory, std::filesystem::directory_options::skip_permission_denied, ec);
         if (ec)
         {
-            return folders;
+            return entries;
         }
 
         for (const std::filesystem::directory_entry& entry : iterator)
         {
             std::error_code entryEc;
-            if (!entry.is_directory(entryEc) || entryEc)
+            if (predicate(entry, entryEc) && !entryEc)
             {
-                continue;
+                entries.push_back(entry.path());
             }
-            const std::string folderName = entry.path().filename().string();
-            if (folderName.empty() || folderName.front() == '.')
-            {
-                continue;
-            }
-            folders.push_back(entry.path());
         }
 
-        std::sort(folders.begin(), folders.end(),
+        std::sort(entries.begin(), entries.end(),
             [](const std::filesystem::path& left, const std::filesystem::path& right)
             {
                 return left.filename().string() < right.filename().string();
             });
 
-        return folders;
+        return entries;
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    std::vector<std::filesystem::path> Safe::listVaultFolders(const std::filesystem::path& baseDir)
+    {
+        return listMatchingEntries(baseDir,
+            [](const std::filesystem::directory_entry& entry, std::error_code& entryEc)
+            {
+                if (!entry.is_directory(entryEc) || entryEc)
+                {
+                    return false;
+                }
+                const std::string folderName = entry.path().filename().string();
+                return !folderName.empty() && folderName.front() != '.';
+            });
     }
 
     ////////////////////////////////////////////////////////////////////////////////
     std::vector<std::filesystem::path> Safe::listSafeFiles(const std::filesystem::path& vaultDir)
     {
-        std::vector<std::filesystem::path> safes;
-
-        std::error_code ec;
-        std::filesystem::directory_iterator iterator(
-            vaultDir, std::filesystem::directory_options::skip_permission_denied, ec);
-        if (ec)
-        {
-            return safes;
-        }
-
-        for (const std::filesystem::directory_entry& entry : iterator)
-        {
-            std::error_code entryEc;
-            if (!entry.is_regular_file(entryEc) || entryEc)
+        return listMatchingEntries(vaultDir,
+            [](const std::filesystem::directory_entry& entry, std::error_code& entryEc)
             {
-                continue;
-            }
-            if (entry.path().extension() == std::filesystem::path(INPUT_FILE_EXTENSION))
-            {
-                safes.push_back(entry.path());
-            }
-        }
-
-        std::sort(safes.begin(), safes.end(),
-            [](const std::filesystem::path& left, const std::filesystem::path& right)
-            {
-                return left.filename().string() < right.filename().string();
+                return entry.is_regular_file(entryEc) && !entryEc &&
+                    entry.path().extension() == std::filesystem::path(INPUT_FILE_EXTENSION);
             });
-
-        return safes;
     }
 
     ////////////////////////////////////////////////////////////////////////////////

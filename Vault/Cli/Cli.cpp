@@ -31,6 +31,7 @@
 #include "Safe.h"
 #include "SafeFile.h"
 #include "StringUtils.h"
+#include "Validation.h"
 
 namespace Cli
 {
@@ -341,9 +342,9 @@ namespace Cli
                     }
                     return;
                 }
-                if (password.empty())
+                if (const auto error = Safe::passwordError(password))
                 {
-                    m_notice = "Password cannot be empty.";
+                    m_notice = *error;
                     return;
                 }
 
@@ -653,14 +654,9 @@ namespace Cli
         }
 
         appName = Core::trim(appName);
-        if (appName.empty())
+        if (const auto error = Safe::appNameError(contents, appName, safeName))
         {
-            m_notice = "App name cannot be empty.";
-            return;
-        }
-        if (contents.apps.contains(appName))
-        {
-            m_notice = "An app named [" + appName + "] already exists in safe [" + safeName + "]";
+            m_notice = *error;
             return;
         }
 
@@ -675,9 +671,9 @@ namespace Cli
         }
 
         username = Core::trim(username);
-        if (username.empty())
+        if (const auto error = Safe::usernameError(username))
         {
-            m_notice = "Username cannot be empty.";
+            m_notice = *error;
             return;
         }
 
@@ -784,9 +780,9 @@ namespace Cli
                 }
                 return false;
             }
-            if (entry.empty())
+            if (const auto error = Safe::passwordError(entry))
             {
-                m_notice = "Password cannot be empty.";
+                m_notice = *error;
                 return false;
             }
 
@@ -842,13 +838,12 @@ namespace Cli
         Safe::SafeContents& contents, const std::string& appName)
     {
         const std::string safeName = safePath.filename().string();
-        const auto iterator = contents.apps.find(appName);
-        if (iterator == contents.apps.end())
+        if (const auto error = Safe::missingAppError(contents, appName, safeName))
         {
-            m_notice = "App [" + appName + "] does not exist in safe [" + safeName + "]";
+            m_notice = *error;
             return;
         }
-        const Safe::AppEntry currentEntry = iterator->second;
+        const Safe::AppEntry currentEntry = contents.apps.at(appName);
 
         m_out << "\nEdit app [" << appName << "] (the app name cannot be changed)\n";
         m_out << "Current username: " << currentEntry.username << "\n";
@@ -866,9 +861,9 @@ namespace Cli
         {
             username = currentEntry.username;
         }
-        if (username.empty())
+        if (const auto error = Safe::usernameError(username))
         {
-            m_notice = "Username cannot be empty.";
+            m_notice = *error;
             return;
         }
 

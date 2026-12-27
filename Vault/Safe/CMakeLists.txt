@@ -21,6 +21,6 @@ FetchContent_MakeAvailable(monocypher)
 add_library(monocypher STATIC ${monocypher_SOURCE_DIR}/src/monocypher.c)
 target_include_directories(monocypher PUBLIC ${monocypher_SOURCE_DIR}/src)
 
-add_library(Safe Safe.cpp SafeFile.cpp Argon2.cpp)
+add_library(Safe Safe.cpp SafeFile.cpp Base64.cpp Validation.cpp Argon2.cpp)
 target_include_directories(Safe PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(Safe PUBLIC nlohmann_json::nlohmann_json PRIVATE monocypher Core)
