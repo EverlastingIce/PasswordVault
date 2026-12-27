@@ -1,0 +1,118 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1020" viewBox="0 0 1200 1020" role="img" aria-labelledby="title desc">
+  <title id="title">Password Vault GUI screen flow</title>
+  <desc id="desc">All 13 GUI screens and the navigation arrows between them.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 Z" fill="#94a3b8"/>
+    </marker>
+    <marker id="arrow-back" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 Z" fill="#fbbf24"/>
+    </marker>
+    <style>
+      .bg { fill: #0f1218; }
+      .title { fill: #f8fafc; font: 600 24px "Segoe UI", Arial, sans-serif; }
+      .footer { fill: #94a3b8; font: 14px "Segoe UI", Arial, sans-serif; }
+      .node { stroke-width: 1.6; rx: 12; }
+      .node-text { fill: #f1f5f9; font: 600 17px "Segoe UI", Arial, sans-serif; text-anchor: middle; dominant-baseline: middle; }
+      .nav { fill: #1c2c40; stroke: #60a5fa; }
+      .vault { fill: #1b3026; stroke: #4ade80; }
+      .safe { fill: #332a1b; stroke: #f59e0b; }
+      .app { fill: #2c2340; stroke: #a78bfa; }
+      .generator { fill: #3a1f2d; stroke: #f472b6; }
+      .edge { fill: none; stroke: #94a3b8; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+      .edge-back { fill: none; stroke: #fbbf24; stroke-width: 2; stroke-dasharray: 7 6; stroke-linecap: round; stroke-linejoin: round; }
+      .edge-label { fill: #cbd5e1; font: 14px "Segoe UI", Arial, sans-serif; text-anchor: middle; paint-order: stroke; stroke: #0f1218; stroke-width: 5px; stroke-linejoin: round; }
+    </style>
+  </defs>
+
+  <rect class="bg" width="1200" height="1020"/>
+  <text class="title" x="32" y="34">GUI screen flow</text>
+
+  <!-- Edges -->
+  <path class="edge" d="M 548 95 L 352 164" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <text class="edge-label" x="448" y="120">Start / Create / Back</text>
+
+  <path class="edge" d="M 652 95 L 848 164" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <text class="edge-label" x="760" y="120">Open / Back</text>
+
+  <path class="edge" d="M 900 216 L 900 282" marker-end="url(#arrow)"/>
+  <text class="edge-label" x="914" y="254" text-anchor="start">Select folder</text>
+
+  <path class="edge-back" d="M 838 282 C 770 235 705 186 646 97" marker-end="url(#arrow-back)"/>
+  <text class="edge-label" x="738" y="194">Go back</text>
+
+  <path class="edge" d="M 846 335 L 642 404" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <text class="edge-label" x="744" y="357">Create safe / Back</text>
+
+  <path class="edge" d="M 918 336 L 932 404" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <text class="edge-label" x="950" y="374" text-anchor="start">Open safe / Back</text>
+
+  <path class="edge" d="M 940 456 L 940 524" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <text class="edge-label" x="954" y="494" text-anchor="start">Select safe / Back</text>
+
+  <path class="edge" d="M 904 574 L 856 645" marker-end="url(#arrow)"/>
+  <text class="edge-label" x="916" y="613" text-anchor="start">Unlock</text>
+
+  <path class="edge-back" d="M 720 670 L 332 670 Q 320 670 320 658 L 320 322 Q 320 310 332 310 L 798 310" marker-end="url(#arrow-back)"/>
+  <text class="edge-label" x="560" y="298">Go back</text>
+
+  <path class="edge" d="M 772 696 L 518 764" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <text class="edge-label" x="640" y="718">Add app / Back</text>
+
+  <path class="edge" d="M 868 696 L 954 764" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <text class="edge-label" x="920" y="718">Check apps / Back</text>
+
+  <path class="edge" d="M 1000 816 L 1038 904" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <text class="edge-label" x="1030" y="862" text-anchor="start">Select app / Back</text>
+
+  <path class="edge" d="M 950 930 L 740 930" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <text class="edge-label" x="845" y="916">Edit app / Back</text>
+
+  <path class="edge" d="M 540 930 L 300 930" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <text class="edge-label" x="420" y="916">Generate / Accept</text>
+
+  <path class="edge" d="M 438 816 L 246 904" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <text class="edge-label" x="345" y="847">Generate / Accept</text>
+
+  <!-- Nodes -->
+  <rect class="node nav" x="500" y="44" width="200" height="52"/>
+  <text class="node-text" x="600" y="70">Main Menu</text>
+
+  <rect class="node nav" x="200" y="164" width="200" height="52"/>
+  <text class="node-text" x="300" y="190">New Vault</text>
+
+  <rect class="node nav" x="800" y="164" width="200" height="52"/>
+  <text class="node-text" x="900" y="190">Folder List</text>
+
+  <rect class="node vault" x="800" y="284" width="200" height="52"/>
+  <text class="node-text" x="900" y="310">Opened Folder</text>
+
+  <rect class="node vault" x="460" y="404" width="200" height="52"/>
+  <text class="node-text" x="560" y="430">New Safe</text>
+
+  <rect class="node safe" x="840" y="404" width="200" height="52"/>
+  <text class="node-text" x="940" y="430">Safe List</text>
+
+  <rect class="node safe" x="840" y="524" width="200" height="52"/>
+  <text class="node-text" x="940" y="550">Open Safe</text>
+
+  <rect class="node safe" x="720" y="644" width="200" height="52"/>
+  <text class="node-text" x="820" y="670">Opened Safe</text>
+
+  <rect class="node app" x="370" y="764" width="200" height="52"/>
+  <text class="node-text" x="470" y="790">Add App</text>
+
+  <rect class="node app" x="880" y="764" width="200" height="52"/>
+  <text class="node-text" x="980" y="790">App List</text>
+
+  <rect class="node generator" x="100" y="904" width="200" height="52"/>
+  <text class="node-text" x="200" y="930">Generate Password</text>
+
+  <rect class="node app" x="540" y="904" width="200" height="52"/>
+  <text class="node-text" x="640" y="930">Edit App</text>
+
+  <rect class="node app" x="950" y="904" width="200" height="52"/>
+  <text class="node-text" x="1050" y="930">App Entry</text>
+
+  <text class="footer" x="32" y="996">Double arrows navigate and return. Dashed arrows are Go back only. QUIT and the Dark / Light toggle are available on every screen.</text>
+</svg>
