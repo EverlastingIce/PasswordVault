@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <string>
 
 #include "PasswordPattern.h"
@@ -14,4 +15,7 @@ namespace Cli
     [[nodiscard]] std::string formatCaseStrength(const Core::PasswordStrength& strength);
 
     [[nodiscard]] std::string formatPatternWarning(const Core::PasswordPatternResult& result);
+
+    [[nodiscard]] std::array<std::string, 4> formatPasswordStrengthRows(
+        const Core::PasswordStrength& strength, const Core::PasswordPatternResult& patterns);
 }

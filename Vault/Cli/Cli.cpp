@@ -1,75 +1,24 @@
 #include "Cli.h"
 
 #include <cstddef>
-#include <cstdio>
 #include <exception>
-#include <iostream>
 #include <istream>
 #include <ostream>
-#include <stdexcept>
+#include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
-#ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <conio.h>
-#include <io.h>
-#include <windows.h>
-#endif
-
-#include "PasswordGenerator.h"
-#include "PasswordPattern.h"
-#include "PasswordStrength.h"
-#include "PasswordStrengthDisplay.h"
 #include "ProgressBar.h"
 #include "Safe.h"
 #include "SafeFile.h"
 #include "StringUtils.h"
+#include "TerminalAnsi.h"
 #include "Validation.h"
 
 namespace Cli
 {
-    // Clears the visible screen and scrollback, then moves the cursor home.
-    constexpr std::string_view CLEAR_SCREEN_SEQUENCE{"\x1b[2J\x1b[3J\x1b[H"};
-    // DECSC/DECRC save and restore the cursor without clearing or scrolling.
-    constexpr std::string_view SAVE_CURSOR{"\x1b" "7"};
-    constexpr std::string_view RESTORE_CURSOR{"\x1b" "8"};
-    constexpr std::string_view ERASE_LINE{"\x1b[2K"};
-    constexpr std::string_view ERASE_TO_LINE_END{"\x1b[K"};
-    // The strength meter always occupies exactly four rows above the prompt.
-    constexpr std::string_view MOVE_UP_FOUR_LINES{"\x1b[4A"};
-
-#ifdef _WIN32
-    ////////////////////////////////////////////////////////////////////////////////
-    static std::size_t consoleColumns()
-    {
-        CONSOLE_SCREEN_BUFFER_INFO info{};
-        const HANDLE handle = GetStdHandle(STD_OUTPUT_HANDLE);
-        if (handle != nullptr && handle != INVALID_HANDLE_VALUE &&
-            GetConsoleScreenBufferInfo(handle, &info))
-        {
-            const int width = info.srWindow.Right - info.srWindow.Left + 1;
-            if (width > 0)
-            {
-                return static_cast<std::size_t>(width);
-            }
-        }
-        return 80;
-    }
-#endif
-
-    ////////////////////////////////////////////////////////////////////////////////
-    static std::string normalizedAnswer(std::string_view answer)
-    {
-        return Core::toLowerAscii(Core::trim(answer));
-    }
-
     ////////////////////////////////////////////////////////////////////////////////
     Cli::Cli(std::istream& input, std::ostream& output, std::filesystem::path appDir)
         : m_in(input), m_out(output), m_appDir(std::move(appDir))
@@ -331,71 +280,19 @@ namespace Cli
                 return;
             }
 
-            for (;;)
+            std::string password;
+            if (!promptConfirmedPassword("Enter a password for the new safe: ",
+                "Confirm the password for the new safe: ", password,
+                "Passwords do not match. Safe [" + name + "] was not created."))
             {
-                std::string password;
-                if (!promptPassword("Enter a password for the new safe: ", password))
-                {
-                    if (!m_endOfInput)
-                    {
-                        m_notice = "Password entry cancelled.";
-                    }
-                    return;
-                }
-                if (const auto error = Safe::passwordError(password))
-                {
-                    m_notice = *error;
-                    return;
-                }
-
-                std::string confirmation;
-                if (!promptPassword("Confirm the password for the new safe: ", confirmation, false))
-                {
-                    if (!m_endOfInput)
-                    {
-                        m_notice = "Password entry cancelled.";
-                    }
-                    return;
-                }
-
-                if (password == confirmation)
-                {
-                    ProgressBar progress(m_out, "Encrypting safe");
-                    Safe::Safe safe(m_appDir, vaultName);
-                    safe.createNewSafeFile(name, password,
-                        [&progress](int percent) { progress.update(percent); });
-                    m_notice = "Created safe [" + name + "] in vault [" + vaultName + "]";
-                    return;
-                }
-
-                m_out << "\nPasswords do not match.\n";
-                for (;;)
-                {
-                    m_out << "Do you want to retry entering the password? (y/n): ";
-                    m_out.flush();
-
-                    std::string answer;
-                    if (!std::getline(m_in, answer))
-                    {
-                        m_endOfInput = true;
-                        return;
-                    }
-
-                    answer = normalizedAnswer(answer);
-
-                    if (answer == "y" || answer == "yes")
-                    {
-                        break;
-                    }
-                    if (answer == "n" || answer == "no" || answer.empty())
-                    {
-                        m_notice = "Passwords do not match. Safe [" + name + "] was not created.";
-                        return;
-                    }
-
-                    m_out << "Please answer yes or no.\n";
-                }
+                return;
             }
+
+            ProgressBar progress(m_out, "Encrypting safe");
+            Safe::Safe safe(m_appDir, vaultName);
+            safe.createNewSafeFile(name, password,
+                [&progress](int percent) { progress.update(percent); });
+            m_notice = "Created safe [" + name + "] in vault [" + vaultName + "]";
         }
         catch (const std::exception& error)
         {
@@ -759,81 +656,6 @@ namespace Cli
     }
 
     ////////////////////////////////////////////////////////////////////////////////
-    bool Cli::promptNewAppPassword(const std::string& appName, const std::string& safeName,
-        bool editing, std::string& password)
-    {
-        const std::string entryPrompt = editing
-            ? "Enter a new password for app [" + appName + "]: "
-            : "Enter a password for app [" + appName + "]: ";
-        const std::string confirmationPrompt = editing
-            ? "Confirm the new password for app [" + appName + "]: "
-            : "Confirm the password for app [" + appName + "]: ";
-
-        for (;;)
-        {
-            std::string entry;
-            if (!promptPassword(entryPrompt, entry))
-            {
-                if (!m_endOfInput)
-                {
-                    m_notice = "Password entry cancelled.";
-                }
-                return false;
-            }
-            if (const auto error = Safe::passwordError(entry))
-            {
-                m_notice = *error;
-                return false;
-            }
-
-            std::string confirmation;
-            if (!promptPassword(confirmationPrompt, confirmation, false))
-            {
-                if (!m_endOfInput)
-                {
-                    m_notice = "Password entry cancelled.";
-                }
-                return false;
-            }
-
-            if (entry == confirmation)
-            {
-                password = std::move(entry);
-                return true;
-            }
-
-            m_out << "\nPasswords do not match.\n";
-            for (;;)
-            {
-                m_out << "Do you want to retry entering the password? (y/n): ";
-                m_out.flush();
-
-                std::string answer;
-                if (!std::getline(m_in, answer))
-                {
-                    m_endOfInput = true;
-                    return false;
-                }
-
-                answer = normalizedAnswer(answer);
-
-                if (answer == "y" || answer == "yes")
-                {
-                    break;
-                }
-                if (answer == "n" || answer == "no" || answer.empty())
-                {
-                    m_notice = "Passwords do not match. App [" + appName + "] was not " +
-                        std::string(editing ? "updated in safe [" : "added to safe [") + safeName + "].";
-                    return false;
-                }
-
-                m_out << "Please answer yes or no.\n";
-            }
-        }
-    }
-
-    ////////////////////////////////////////////////////////////////////////////////
     void Cli::editAppInSafe(const std::filesystem::path& safePath, const std::string& safePassword,
         Safe::SafeContents& contents, const std::string& appName)
     {
@@ -929,31 +751,13 @@ namespace Cli
         if (!currentEntry.additionalInformation.empty())
         {
             m_out << "\nCurrent additional information: " << currentEntry.additionalInformation << "\n";
-            for (;;)
+            const YesNoAnswer keepAnswer = promptYesNo(
+                "Keep the current additional information? (y/n): ", true);
+            if (keepAnswer == YesNoAnswer::EndOfInput)
             {
-                m_out << "Keep the current additional information? (y/n): ";
-                m_out.flush();
-
-                std::string answer;
-                if (!std::getline(m_in, answer))
-                {
-                    m_endOfInput = true;
-                    return;
-                }
-
-                answer = normalizedAnswer(answer);
-                if (answer.empty() || answer == "y" || answer == "yes")
-                {
-                    changeAdditionalInformation = false;
-                    break;
-                }
-                if (answer == "n" || answer == "no")
-                {
-                    break;
-                }
-
-                m_out << "Please answer yes or no.\n";
+                return;
             }
+            changeAdditionalInformation = keepAnswer == YesNoAnswer::No;
         }
 
         if (changeAdditionalInformation)
@@ -986,407 +790,5 @@ namespace Cli
         {
             m_notice = std::string("Could not update app: ") + error.what();
         }
-    }
-
-    ////////////////////////////////////////////////////////////////////////////////
-    bool Cli::promptGeneratedPassword(const std::string& appName, std::string& password)
-    {
-        for (;;)
-        {
-            m_out << "\nGenerate a new password for app [" << appName << "]:\n";
-            m_out << "  0. Go back\n";
-            m_out << "  1. " << Core::passwordDifficultyLabel(Core::StrengthLevel::Weak) << "\n";
-            m_out << "  2. " << Core::passwordDifficultyLabel(Core::StrengthLevel::Medium) << "\n";
-            m_out << "  3. " << Core::passwordDifficultyLabel(Core::StrengthLevel::Strong) << "\n";
-            m_out << "  4. Complex generation (choose length and character types)\n";
-            m_out << "Choose a difficulty: ";
-
-            int rawChoice = static_cast<int>(DifficultyChoice::Invalid);
-            const InputStatus status = readNumber(rawChoice);
-            if (status == InputStatus::EndOfInput)
-            {
-                return false;
-            }
-            if (status == InputStatus::Invalid ||
-                rawChoice < static_cast<int>(DifficultyChoice::GoBack) ||
-                rawChoice > static_cast<int>(DifficultyChoice::Complex))
-            {
-                m_out << "Invalid option. Please choose a number from the menu.\n";
-                continue;
-            }
-
-            Core::StrengthLevel difficulty = Core::StrengthLevel::Weak;
-            switch (static_cast<DifficultyChoice>(rawChoice))
-            {
-            case DifficultyChoice::GoBack:
-                return false;
-            case DifficultyChoice::Complex:
-            {
-                const ComplexGeneratorResult result = promptComplexGeneratedPassword(appName, password);
-                if (result == ComplexGeneratorResult::Accepted)
-                {
-                    return true;
-                }
-                if (result == ComplexGeneratorResult::EndOfInput)
-                {
-                    return false;
-                }
-                continue;
-            }
-            case DifficultyChoice::Weak:
-                difficulty = Core::StrengthLevel::Weak;
-                break;
-            case DifficultyChoice::Medium:
-                difficulty = Core::StrengthLevel::Medium;
-                break;
-            case DifficultyChoice::Strong:
-                difficulty = Core::StrengthLevel::Strong;
-                break;
-            case DifficultyChoice::Invalid:
-                continue;
-            }
-
-            std::string generated;
-            try
-            {
-                generated = Core::generatePassword(difficulty);
-            }
-            catch (const std::exception& error)
-            {
-                m_out << "Could not generate password: " << error.what() << "\n";
-                continue;
-            }
-
-            const GeneratedPasswordDecision decision = confirmGeneratedPassword(generated, password);
-            if (decision == GeneratedPasswordDecision::Accept)
-            {
-                return true;
-            }
-            if (decision == GeneratedPasswordDecision::EndOfInput)
-            {
-                return false;
-            }
-        }
-    }
-
-    ////////////////////////////////////////////////////////////////////////////////
-    Cli::GeneratedPasswordDecision Cli::confirmGeneratedPassword(const std::string& generated,
-        std::string& password)
-    {
-        const Core::PasswordStrength strength = Core::evaluatePasswordStrength(generated);
-        const Core::PasswordPatternResult patterns = Core::checkPasswordPatterns(generated);
-        m_out << "\nGenerated password: " << generated << "\n";
-        m_out << formatLengthStrength(strength) << "\n";
-        m_out << formatContentStrength(strength) << "\n";
-        m_out << formatCaseStrength(strength) << "\n";
-        m_out << formatPatternWarning(patterns) << "\n";
-
-        for (;;)
-        {
-            m_out << "Accept this password? (y/n): ";
-            m_out.flush();
-
-            std::string answer;
-            if (!std::getline(m_in, answer))
-            {
-                m_endOfInput = true;
-                return GeneratedPasswordDecision::EndOfInput;
-            }
-
-            answer = normalizedAnswer(answer);
-            if (answer == "y" || answer == "yes")
-            {
-                password = generated;
-                return GeneratedPasswordDecision::Accept;
-            }
-            if (answer == "n" || answer == "no" || answer.empty())
-            {
-                return GeneratedPasswordDecision::Reject;
-            }
-
-            m_out << "Please answer yes or no.\n";
-        }
-    }
-
-    ////////////////////////////////////////////////////////////////////////////////
-    Cli::ComplexGeneratorResult Cli::promptComplexGeneratedPassword(const std::string& appName,
-        std::string& password)
-    {
-        Core::PasswordGenerationOptions options;
-        for (;;)
-        {
-            m_out << "\nComplex password generation for app [" << appName << "]:\n";
-            m_out << "  0. Go back\n";
-            m_out << "  1. Lowercase letters [" << (options.includeLowercase ? "on" : "off") << "]\n";
-            m_out << "  2. Uppercase letters [" << (options.includeUppercase ? "on" : "off") << "]\n";
-            m_out << "  3. Numbers [" << (options.includeNumbers ? "on" : "off") << "]\n";
-            m_out << "  4. Symbols [" << (options.includeSymbols ? "on" : "off") << "]\n";
-            m_out << "  5. Password length: " << options.length << "\n";
-            m_out << "  6. Generate password\n";
-            m_out << "Choose an option: ";
-
-            int rawChoice = static_cast<int>(ComplexOptionChoice::Invalid);
-            const InputStatus status = readNumber(rawChoice);
-            if (status == InputStatus::EndOfInput)
-            {
-                return ComplexGeneratorResult::EndOfInput;
-            }
-            if (status == InputStatus::Invalid ||
-                rawChoice < static_cast<int>(ComplexOptionChoice::GoBack) ||
-                rawChoice > static_cast<int>(ComplexOptionChoice::Generate))
-            {
-                m_out << "Invalid option. Please choose a number from the menu.\n";
-                continue;
-            }
-
-            switch (static_cast<ComplexOptionChoice>(rawChoice))
-            {
-            case ComplexOptionChoice::GoBack:
-                return ComplexGeneratorResult::Back;
-            case ComplexOptionChoice::ToggleLowercase:
-                options.includeLowercase = !options.includeLowercase;
-                break;
-            case ComplexOptionChoice::ToggleUppercase:
-                options.includeUppercase = !options.includeUppercase;
-                break;
-            case ComplexOptionChoice::ToggleNumbers:
-                options.includeNumbers = !options.includeNumbers;
-                break;
-            case ComplexOptionChoice::ToggleSymbols:
-                options.includeSymbols = !options.includeSymbols;
-                break;
-            case ComplexOptionChoice::SetLength:
-            {
-                m_out << "Enter the password length ("
-                      << Core::MIN_GENERATED_PASSWORD_LENGTH << '-'
-                      << Core::MAX_GENERATED_PASSWORD_LENGTH << "): ";
-                int length = 0;
-                const InputStatus lengthStatus = readNumber(length);
-                if (lengthStatus == InputStatus::EndOfInput)
-                {
-                    return ComplexGeneratorResult::EndOfInput;
-                }
-                if (lengthStatus == InputStatus::Invalid ||
-                    length < static_cast<int>(Core::MIN_GENERATED_PASSWORD_LENGTH) ||
-                    length > static_cast<int>(Core::MAX_GENERATED_PASSWORD_LENGTH))
-                {
-                    m_out << "Invalid length. Please enter a number between "
-                          << Core::MIN_GENERATED_PASSWORD_LENGTH << " and "
-                          << Core::MAX_GENERATED_PASSWORD_LENGTH << ".\n";
-                    continue;
-                }
-                options.length = static_cast<std::size_t>(length);
-                break;
-            }
-            case ComplexOptionChoice::Generate:
-            {
-                std::string generated;
-                try
-                {
-                    generated = Core::generatePassword(options);
-                }
-                catch (const std::exception& error)
-                {
-                    m_out << "Could not generate password: " << error.what() << "\n";
-                    continue;
-                }
-
-                const GeneratedPasswordDecision decision =
-                    confirmGeneratedPassword(generated, password);
-                if (decision == GeneratedPasswordDecision::Accept)
-                {
-                    return ComplexGeneratorResult::Accepted;
-                }
-                if (decision == GeneratedPasswordDecision::EndOfInput)
-                {
-                    return ComplexGeneratorResult::EndOfInput;
-                }
-                continue;
-            }
-            case ComplexOptionChoice::Invalid:
-                continue;
-            }
-        }
-    }
-
-    ////////////////////////////////////////////////////////////////////////////////
-    bool Cli::promptPassword(std::string_view prompt, std::string& password, bool showStrength)
-    {
-        password.clear();
-
-#ifdef _WIN32
-        if (isInteractiveConsole())
-        {
-            if (showStrength)
-            {
-                // Draw the initial strength rows above the prompt so the prompt line
-                // stays last and typing happens directly after the colon.
-                const Core::PasswordStrength initial = Core::evaluatePasswordStrength(password);
-                const Core::PasswordPatternResult initialPatterns =
-                    Core::checkPasswordPatterns(password);
-                m_out << '\n'
-                      << formatLengthStrength(initial) << '\n'
-                      << formatContentStrength(initial) << '\n'
-                      << formatCaseStrength(initial) << '\n'
-                      << formatPatternWarning(initialPatterns) << '\n'
-                      << prompt;
-            }
-            else
-            {
-                m_out << '\n' << prompt;
-            }
-            m_out.flush();
-            return readPasswordInteractive(prompt, password, showStrength);
-        }
-#endif
-
-        std::string line;
-        if (!std::getline(m_in, line))
-        {
-            m_out << prompt << '\n';
-            m_out.flush();
-            m_endOfInput = true;
-            return false;
-        }
-
-        password = std::move(line);
-        if (showStrength)
-        {
-            const Core::PasswordStrength strength = Core::evaluatePasswordStrength(password);
-            const Core::PasswordPatternResult patterns = Core::checkPasswordPatterns(password);
-            // Non-interactive streams cannot redraw in place, so emit the final
-            // strength rows above the prompt to match the interactive layout.
-            m_out << '\n'
-                  << formatLengthStrength(strength) << '\n'
-                  << formatContentStrength(strength) << '\n'
-                  << formatCaseStrength(strength) << '\n'
-                  << formatPatternWarning(patterns) << '\n'
-                  << prompt << '\n';
-        }
-        else
-        {
-            m_out << '\n' << prompt << '\n';
-        }
-        m_out.flush();
-        return true;
-    }
-
-    ////////////////////////////////////////////////////////////////////////////////
-    bool Cli::isInteractiveConsole() const
-    {
-#ifdef _WIN32
-        return &m_in == &std::cin && &m_out == &std::cout &&
-            _isatty(_fileno(stdin)) != 0 && _isatty(_fileno(stdout)) != 0;
-#else
-        return false;
-#endif
-    }
-
-#ifdef _WIN32
-    ////////////////////////////////////////////////////////////////////////////////
-    bool Cli::readPasswordInteractive(std::string_view prompt, std::string& password, bool showStrength)
-    {
-        const std::size_t lineBreak = prompt.find_last_of('\n');
-        const std::size_t promptLength = lineBreak == std::string_view::npos
-            ? prompt.size()
-            : prompt.size() - lineBreak - 1;
-        const std::size_t columns = consoleColumns();
-        const std::size_t maskCapacity =
-            columns > promptLength + 1 ? columns - promptLength - 1 : 0;
-
-        // Keep the saved cursor at the end of the prompt line (before any mask
-        // characters). Every redraw restores it and returns to it, so nothing
-        // is duplicated and the prompt line stays put.
-        m_out << SAVE_CURSOR;
-        m_out.flush();
-
-        auto redraw = [&]()
-        {
-            const std::size_t shownStars = password.size() < maskCapacity ? password.size() : maskCapacity;
-
-            if (showStrength)
-            {
-                const Core::PasswordStrength strength = Core::evaluatePasswordStrength(password);
-                const Core::PasswordPatternResult patterns = Core::checkPasswordPatterns(password);
-                m_out << RESTORE_CURSOR << '\r' << MOVE_UP_FOUR_LINES
-                      << ERASE_LINE << formatLengthStrength(strength) << '\n'
-                      << ERASE_LINE << formatContentStrength(strength) << '\n'
-                      << ERASE_LINE << formatCaseStrength(strength) << '\n'
-                      << ERASE_LINE << formatPatternWarning(patterns)
-                      << RESTORE_CURSOR;
-            }
-            else
-            {
-                m_out << RESTORE_CURSOR;
-            }
-
-            m_out << ERASE_TO_LINE_END << std::string(shownStars, '*');
-            m_out.flush();
-        };
-
-        for (;;)
-        {
-            const int key = _getch();
-            if (key == 0 || key == 0xE0)
-            {
-                // Extended key (arrows, function keys): consume the scan code and ignore it.
-                (void)_getch();
-                continue;
-            }
-
-            if (key == '\r' || key == '\n')
-            {
-                m_out << '\n';
-                m_out.flush();
-                return true;
-            }
-
-            if (key == 3 || key == 26)
-            {
-                // Ctrl+C / Ctrl+Z: clear the mask characters and cancel entry.
-                m_out << RESTORE_CURSOR << ERASE_TO_LINE_END << '\n';
-                m_out.flush();
-                return false;
-            }
-
-            if (key == 8 || key == 127)
-            {
-                if (!password.empty())
-                {
-                    password.pop_back();
-                    redraw();
-                }
-                continue;
-            }
-
-            if (key >= 32)
-            {
-                password.push_back(static_cast<char>(key));
-                redraw();
-            }
-        }
-    }
-#endif
-
-    ////////////////////////////////////////////////////////////////////////////////
-    Cli::InputStatus Cli::readNumber(int& value)
-    {
-        m_out.flush();
-
-        std::string line;
-        if (!std::getline(m_in, line))
-        {
-            m_endOfInput = true;
-            return InputStatus::EndOfInput;
-        }
-
-        const auto parsed = Core::parseInteger(line);
-        if (!parsed)
-        {
-            return InputStatus::Invalid;
-        }
-
-        value = *parsed;
-        return InputStatus::Ok;
     }
 }

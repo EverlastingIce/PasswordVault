@@ -1,5 +1,6 @@
 #include "PasswordStrengthDisplay.h"
 
+#include <array>
 #include <string_view>
 
 #include "PasswordPatternText.h"
@@ -72,5 +73,17 @@ namespace Cli
     std::string formatPatternWarning(const Core::PasswordPatternResult& result)
     {
         return Core::formatPatternWarning(result, COLOR_YELLOW, COLOR_RESET);
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    std::array<std::string, 4> formatPasswordStrengthRows(
+        const Core::PasswordStrength& strength, const Core::PasswordPatternResult& patterns)
+    {
+        return {
+            Cli::formatLengthStrength(strength),
+            Cli::formatContentStrength(strength),
+            Cli::formatCaseStrength(strength),
+            Cli::formatPatternWarning(patterns)
+        };
     }
 }

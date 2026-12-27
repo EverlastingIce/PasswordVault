@@ -24,6 +24,13 @@ namespace Cli
             EndOfInput
         };
 
+        enum class YesNoAnswer
+        {
+            Yes,
+            No,
+            EndOfInput
+        };
+
         enum class PasswordChoice : int
         {
             Invalid = -1,
@@ -84,6 +91,7 @@ namespace Cli
         std::string m_notice{};
 
         InputStatus readNumber(int& value);
+        YesNoAnswer promptYesNo(std::string_view prompt, bool emptyMeansYes);
         bool promptPassword(std::string_view prompt, std::string& password, bool showStrength = true);
         bool isInteractiveConsole() const;
 #ifdef _WIN32
@@ -108,6 +116,9 @@ namespace Cli
             Safe::SafeContents& contents);
         void editAppInSafe(const std::filesystem::path& safePath, const std::string& safePassword,
             Safe::SafeContents& contents, const std::string& appName);
+        bool promptConfirmedPassword(std::string_view entryPrompt,
+            std::string_view confirmationPrompt, std::string& password,
+            const std::string& mismatchNotice);
         bool promptNewAppPassword(const std::string& appName, const std::string& safeName,
             bool editing, std::string& password);
         bool promptGeneratedPassword(const std::string& appName, std::string& password);

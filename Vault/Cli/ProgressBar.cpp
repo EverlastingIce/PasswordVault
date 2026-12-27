@@ -3,11 +3,11 @@
 #include <ostream>
 #include <string_view>
 
+#include "TerminalAnsi.h"
+
 namespace Cli
 {
     constexpr int BAR_WIDTH{24};
-    constexpr std::string_view ERASE_LINE{"\x1b[2K"};
-    constexpr std::string_view ERASE_TO_LINE_END{"\x1b[K"};
 
     ////////////////////////////////////////////////////////////////////////////////
     static std::string formatProgressLine(std::string_view label, int percent)
