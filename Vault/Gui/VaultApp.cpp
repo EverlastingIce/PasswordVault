@@ -264,28 +264,19 @@ namespace Gui
         }
         if (item.CtlType == ODT_BUTTON && item.hwndItem != nullptr)
         {
-            switch (GetDlgCtrlID(item.hwndItem))
+            const int commandId = GetDlgCtrlID(item.hwndItem);
+            if (commandId == ID_GENERATOR_TAB_SIMPLE || commandId == ID_GENERATOR_TAB_COMPLEX)
             {
-            case ID_GENERATOR_TAB_SIMPLE:
+                const bool selected = (commandId == ID_GENERATOR_TAB_SIMPLE) ==
+                    (m_generatorTab == GeneratorTab::Simple);
                 return drawOwnerDrawnButton(item, m_darkMode, m_keyboardNavigation, false,
-                    m_windowBrush, m_generatorTab == GeneratorTab::Simple);
-            case ID_GENERATOR_TAB_COMPLEX:
-                return drawOwnerDrawnButton(item, m_darkMode, m_keyboardNavigation, false,
-                    m_windowBrush, m_generatorTab == GeneratorTab::Complex);
-            case ID_GENERATOR_LOWERCASE:
-                return drawCheckboxButton(item, m_generatorOptions.includeLowercase,
+                    m_windowBrush, selected);
+            }
+            if (commandId == ID_GENERATOR_LOWERCASE || commandId == ID_GENERATOR_UPPERCASE ||
+                commandId == ID_GENERATOR_NUMBERS || commandId == ID_GENERATOR_SYMBOLS)
+            {
+                return drawCheckboxButton(item, isGeneratorOptionSelected(commandId),
                     m_darkMode, m_keyboardNavigation, m_windowBrush);
-            case ID_GENERATOR_UPPERCASE:
-                return drawCheckboxButton(item, m_generatorOptions.includeUppercase,
-                    m_darkMode, m_keyboardNavigation, m_windowBrush);
-            case ID_GENERATOR_NUMBERS:
-                return drawCheckboxButton(item, m_generatorOptions.includeNumbers,
-                    m_darkMode, m_keyboardNavigation, m_windowBrush);
-            case ID_GENERATOR_SYMBOLS:
-                return drawCheckboxButton(item, m_generatorOptions.includeSymbols,
-                    m_darkMode, m_keyboardNavigation, m_windowBrush);
-            default:
-                break;
             }
         }
         const bool primary = std::find(m_primaryButtons.begin(), m_primaryButtons.end(),
@@ -398,60 +389,7 @@ namespace Gui
             }
             break;
         case Screen::GeneratePassword:
-            if (commandId == ID_GENERATOR_TAB_SIMPLE)
-            {
-                switchGeneratorTab(GeneratorTab::Simple);
-            }
-            else if (commandId == ID_GENERATOR_TAB_COMPLEX)
-            {
-                switchGeneratorTab(GeneratorTab::Complex);
-            }
-            else if (commandId == ID_GENERATOR_LOWERCASE ||
-                commandId == ID_GENERATOR_UPPERCASE ||
-                commandId == ID_GENERATOR_NUMBERS ||
-                commandId == ID_GENERATOR_SYMBOLS)
-            {
-                if (commandId == ID_GENERATOR_LOWERCASE)
-                {
-                    m_generatorOptions.includeLowercase = !m_generatorOptions.includeLowercase;
-                }
-                else if (commandId == ID_GENERATOR_UPPERCASE)
-                {
-                    m_generatorOptions.includeUppercase = !m_generatorOptions.includeUppercase;
-                }
-                else if (commandId == ID_GENERATOR_NUMBERS)
-                {
-                    m_generatorOptions.includeNumbers = !m_generatorOptions.includeNumbers;
-                }
-                else
-                {
-                    m_generatorOptions.includeSymbols = !m_generatorOptions.includeSymbols;
-                }
-                if (HWND checkbox = GetDlgItem(m_hwnd, commandId))
-                {
-                    InvalidateRect(checkbox, nullptr, TRUE);
-                }
-            }
-            else if (commandId == ID_GENERATOR_GENERATE)
-            {
-                generateComplexPassword();
-            }
-            else if (commandId == ID_DIFFICULTY_WEAK)
-            {
-                generateNewPassword(Core::StrengthLevel::Weak);
-            }
-            else if (commandId == ID_DIFFICULTY_MEDIUM)
-            {
-                generateNewPassword(Core::StrengthLevel::Medium);
-            }
-            else if (commandId == ID_DIFFICULTY_STRONG)
-            {
-                generateNewPassword(Core::StrengthLevel::Strong);
-            }
-            else if (commandId == ID_ACCEPT_GENERATED)
-            {
-                acceptGeneratedPassword();
-            }
+            handleGeneratorCommand(commandId);
             break;
         case Screen::AppEntry:
             if (commandId == ID_COPY_USERNAME)
@@ -469,6 +407,87 @@ namespace Gui
             break;
         default:
             break;
+        }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::handleGeneratorCommand(int commandId)
+    {
+        switch (commandId)
+        {
+        case ID_GENERATOR_TAB_SIMPLE:
+            switchGeneratorTab(GeneratorTab::Simple);
+            break;
+        case ID_GENERATOR_TAB_COMPLEX:
+            switchGeneratorTab(GeneratorTab::Complex);
+            break;
+        case ID_GENERATOR_LOWERCASE:
+        case ID_GENERATOR_UPPERCASE:
+        case ID_GENERATOR_NUMBERS:
+        case ID_GENERATOR_SYMBOLS:
+            toggleGeneratorOption(commandId);
+            break;
+        case ID_GENERATOR_GENERATE:
+            generateComplexPassword();
+            break;
+        case ID_DIFFICULTY_WEAK:
+            generateNewPassword(Core::StrengthLevel::Weak);
+            break;
+        case ID_DIFFICULTY_MEDIUM:
+            generateNewPassword(Core::StrengthLevel::Medium);
+            break;
+        case ID_DIFFICULTY_STRONG:
+            generateNewPassword(Core::StrengthLevel::Strong);
+            break;
+        case ID_ACCEPT_GENERATED:
+            acceptGeneratedPassword();
+            break;
+        default:
+            break;
+        }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::toggleGeneratorOption(int commandId)
+    {
+        switch (commandId)
+        {
+        case ID_GENERATOR_LOWERCASE:
+            m_generatorOptions.includeLowercase = !m_generatorOptions.includeLowercase;
+            break;
+        case ID_GENERATOR_UPPERCASE:
+            m_generatorOptions.includeUppercase = !m_generatorOptions.includeUppercase;
+            break;
+        case ID_GENERATOR_NUMBERS:
+            m_generatorOptions.includeNumbers = !m_generatorOptions.includeNumbers;
+            break;
+        case ID_GENERATOR_SYMBOLS:
+            m_generatorOptions.includeSymbols = !m_generatorOptions.includeSymbols;
+            break;
+        default:
+            return;
+        }
+        if (HWND checkbox = GetDlgItem(m_hwnd, commandId))
+        {
+            InvalidateRect(checkbox, nullptr, TRUE);
+        }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    bool VaultApp::isGeneratorOptionSelected(int commandId) const
+    {
+        switch (commandId)
+        {
+        case ID_GENERATOR_LOWERCASE:
+            return m_generatorOptions.includeLowercase;
+        case ID_GENERATOR_UPPERCASE:
+            return m_generatorOptions.includeUppercase;
+        case ID_GENERATOR_NUMBERS:
+            return m_generatorOptions.includeNumbers;
+        case ID_GENERATOR_SYMBOLS:
+            return m_generatorOptions.includeSymbols;
+        default:
+            return false;
         }
     }
 

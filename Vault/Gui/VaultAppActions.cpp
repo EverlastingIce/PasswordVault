@@ -64,6 +64,60 @@ namespace Gui
     }
 
     ////////////////////////////////////////////////////////////////////////////////
+    VaultApp::PasswordConfirmationResult VaultApp::confirmPasswordEntry(std::string_view password)
+    {
+        if (password == editText(ID_CONFIRM_EDIT))
+        {
+            return PasswordConfirmationResult::Matched;
+        }
+        if (!promptPasswordRetry(m_hwnd))
+        {
+            return PasswordConfirmationResult::Declined;
+        }
+
+        setEditText(ID_PASSWORD_EDIT, {});
+        setEditText(ID_CONFIRM_EDIT, {});
+        updateStrengthDisplay();
+        if (HWND passwordEdit = GetDlgItem(m_hwnd, ID_PASSWORD_EDIT))
+        {
+            SetFocus(passwordEdit);
+        }
+        return PasswordConfirmationResult::RetryRequested;
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    VaultApp::AppFormResult VaultApp::readAppFormEntry(Safe::AppEntry& entry)
+    {
+        const std::string username = Core::trim(editText(ID_USERNAME_EDIT));
+        if (const auto error = Safe::usernameError(username))
+        {
+            setNotice(*error);
+            return AppFormResult::StayOnForm;
+        }
+
+        const std::string password = editText(ID_PASSWORD_EDIT);
+        if (const auto error = Safe::passwordError(password))
+        {
+            setNotice(*error);
+            return AppFormResult::StayOnForm;
+        }
+
+        const PasswordConfirmationResult confirmation = confirmPasswordEntry(password);
+        if (confirmation == PasswordConfirmationResult::RetryRequested)
+        {
+            return AppFormResult::StayOnForm;
+        }
+        if (confirmation == PasswordConfirmationResult::Declined)
+        {
+            return AppFormResult::PasswordMismatch;
+        }
+
+        const std::string additionalInformation = Core::trim(editText(ID_ADDITIONAL_INFO_EDIT));
+        entry = Safe::AppEntry{username, password, additionalInformation};
+        return AppFormResult::Ready;
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
     void VaultApp::openFolderList()
     {
         try
@@ -172,21 +226,13 @@ namespace Gui
                 return;
             }
 
-            const std::string confirmation = editText(ID_CONFIRM_EDIT);
-            if (password != confirmation)
+            const PasswordConfirmationResult confirmation = confirmPasswordEntry(password);
+            if (confirmation == PasswordConfirmationResult::RetryRequested)
             {
-                if (promptPasswordRetry(m_hwnd))
-                {
-                    setEditText(ID_PASSWORD_EDIT, {});
-                    setEditText(ID_CONFIRM_EDIT, {});
-                    updateStrengthDisplay();
-                    if (HWND passwordEdit = GetDlgItem(m_hwnd, ID_PASSWORD_EDIT))
-                    {
-                        SetFocus(passwordEdit);
-                    }
-                    return;
-                }
-
+                return;
+            }
+            if (confirmation == PasswordConfirmationResult::Declined)
+            {
                 m_notice = "Passwords do not match. Safe [" + name + "] was not created.";
                 showScreen(Screen::OpenedFolder);
                 return;
@@ -258,56 +304,23 @@ namespace Gui
             return;
         }
 
-        const std::string username = Core::trim(editText(ID_USERNAME_EDIT));
-        if (const auto error = Safe::usernameError(username))
+        Safe::AppEntry entry;
+        switch (readAppFormEntry(entry))
         {
-            setNotice(*error);
+        case AppFormResult::Ready:
+            break;
+        case AppFormResult::StayOnForm:
             return;
-        }
-
-        const std::string password = editText(ID_PASSWORD_EDIT);
-        if (const auto error = Safe::passwordError(password))
-        {
-            setNotice(*error);
-            return;
-        }
-
-        const std::string confirmation = editText(ID_CONFIRM_EDIT);
-        if (password != confirmation)
-        {
-            if (promptPasswordRetry(m_hwnd))
-            {
-                setEditText(ID_PASSWORD_EDIT, {});
-                setEditText(ID_CONFIRM_EDIT, {});
-                updateStrengthDisplay();
-                if (HWND passwordEdit = GetDlgItem(m_hwnd, ID_PASSWORD_EDIT))
-                {
-                    SetFocus(passwordEdit);
-                }
-                return;
-            }
-
+        case AppFormResult::PasswordMismatch:
             m_notice = "Passwords do not match. App [" + appName +
                 "] was not added to safe [" + safeName + "].";
             showScreen(Screen::OpenedSafe);
             return;
         }
 
-        const std::string additionalInformation = Core::trim(editText(ID_ADDITIONAL_INFO_EDIT));
-        const Safe::AppEntry entry{username, password, additionalInformation};
-
         try
         {
-            startWorker(WorkerResult::Kind::AddApp, "Encrypting safe",
-                [safePath = m_currentSafePath, safeName, appName, entry,
-                    contents = m_contents, safePassword = m_safePassword](
-                    WorkerResult& result, const Safe::ProgressCallback& progress)
-                {
-                    result.safeName = safeName;
-                    result.appName = appName;
-                    result.contents = Safe::SafeFile::addApp(safePath, contents, appName, entry,
-                        safePassword, progress);
-                });
+            startAppSaveWorker(WorkerResult::Kind::AddApp, safeName, appName, entry);
         }
         catch (const std::exception& error)
         {
@@ -335,56 +348,23 @@ namespace Gui
             return;
         }
 
-        const std::string username = Core::trim(editText(ID_USERNAME_EDIT));
-        if (const auto error = Safe::usernameError(username))
+        Safe::AppEntry entry;
+        switch (readAppFormEntry(entry))
         {
-            setNotice(*error);
+        case AppFormResult::Ready:
+            break;
+        case AppFormResult::StayOnForm:
             return;
-        }
-
-        const std::string password = editText(ID_PASSWORD_EDIT);
-        if (const auto error = Safe::passwordError(password))
-        {
-            setNotice(*error);
-            return;
-        }
-
-        const std::string confirmation = editText(ID_CONFIRM_EDIT);
-        if (password != confirmation)
-        {
-            if (promptPasswordRetry(m_hwnd))
-            {
-                setEditText(ID_PASSWORD_EDIT, {});
-                setEditText(ID_CONFIRM_EDIT, {});
-                updateStrengthDisplay();
-                if (HWND passwordEdit = GetDlgItem(m_hwnd, ID_PASSWORD_EDIT))
-                {
-                    SetFocus(passwordEdit);
-                }
-                return;
-            }
-
+        case AppFormResult::PasswordMismatch:
             m_notice = "Passwords do not match. App [" + appName +
                 "] was not updated in safe [" + safeName + "].";
             showScreen(Screen::AppEntry);
             return;
         }
 
-        const std::string additionalInformation = Core::trim(editText(ID_ADDITIONAL_INFO_EDIT));
-        const Safe::AppEntry entry{username, password, additionalInformation};
-
         try
         {
-            startWorker(WorkerResult::Kind::UpdateApp, "Encrypting safe",
-                [safePath = m_currentSafePath, safeName, appName, entry,
-                    contents = m_contents, safePassword = m_safePassword](
-                    WorkerResult& result, const Safe::ProgressCallback& progress)
-                {
-                    result.safeName = safeName;
-                    result.appName = appName;
-                    result.contents = Safe::SafeFile::updateApp(safePath, contents, appName, entry,
-                        safePassword, progress);
-                });
+            startAppSaveWorker(WorkerResult::Kind::UpdateApp, safeName, appName, entry);
         }
         catch (const std::exception& error)
         {
@@ -428,6 +408,20 @@ namespace Gui
     }
 
     ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::applyGeneratedPassword(std::string_view password)
+    {
+        setNotice({});
+        setEditText(ID_GENERATED_PASSWORD_EDIT, password);
+        if (HWND edit = GetDlgItem(m_hwnd, ID_GENERATED_PASSWORD_EDIT))
+        {
+            SendMessageW(edit, EM_SETSEL, static_cast<WPARAM>(password.size()),
+                static_cast<LPARAM>(password.size()));
+            SetFocus(edit);
+        }
+        updateGeneratedPasswordDisplay();
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
     void VaultApp::generateNewPassword(Core::StrengthLevel difficulty)
     {
         std::string generated;
@@ -440,15 +434,7 @@ namespace Gui
             setNotice(std::string("Could not generate password: ") + error.what());
             return;
         }
-        setNotice({});
-        setEditText(ID_GENERATED_PASSWORD_EDIT, generated);
-        if (HWND edit = GetDlgItem(m_hwnd, ID_GENERATED_PASSWORD_EDIT))
-        {
-            SendMessageW(edit, EM_SETSEL, static_cast<WPARAM>(generated.size()),
-                static_cast<LPARAM>(generated.size()));
-            SetFocus(edit);
-        }
-        updateGeneratedPasswordDisplay();
+        applyGeneratedPassword(generated);
     }
 
     ////////////////////////////////////////////////////////////////////////////////
@@ -478,15 +464,7 @@ namespace Gui
             return;
         }
         m_generatorOptions = options;
-        setNotice({});
-        setEditText(ID_GENERATED_PASSWORD_EDIT, generated);
-        if (HWND edit = GetDlgItem(m_hwnd, ID_GENERATED_PASSWORD_EDIT))
-        {
-            SendMessageW(edit, EM_SETSEL, static_cast<WPARAM>(generated.size()),
-                static_cast<LPARAM>(generated.size()));
-            SetFocus(edit);
-        }
-        updateGeneratedPasswordDisplay();
+        applyGeneratedPassword(generated);
     }
 
     ////////////////////////////////////////////////////////////////////////////////

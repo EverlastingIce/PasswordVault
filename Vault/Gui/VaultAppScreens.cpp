@@ -14,6 +14,32 @@ namespace Gui
     }
 
     ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::addStrengthDisplay(int& y, int rowHeight)
+    {
+        m_lengthStrengthCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, rowHeight);
+        y += rowHeight;
+        m_contentStrengthCtrl = addContentStrengthLabel(MARGIN, y, CLIENT_WIDTH - 2 * MARGIN,
+            rowHeight);
+        y += rowHeight;
+        m_caseStrengthCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, rowHeight);
+        y += rowHeight;
+        m_patternWarningCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, rowHeight);
+        y += rowHeight;
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::addItemButton(std::string_view label, std::size_t index, int& y)
+    {
+        const HWND button = addButton(label, ID_ITEM_BASE + static_cast<int>(index),
+            centeredX(440), y, 440, ITEM_HEIGHT);
+        if (m_initialFocus == nullptr)
+        {
+            m_initialFocus = button;
+        }
+        y += ITEM_SPACING;
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
     void VaultApp::buildMainMenu()
     {
         addTitle("Password Vault");
@@ -53,13 +79,7 @@ namespace Gui
 
         for (std::size_t index = 0; index < m_folders.size(); ++index)
         {
-            const HWND button = addButton(fileNameText(m_folders[index]),
-                ID_ITEM_BASE + static_cast<int>(index), centeredX(440), y, 440, ITEM_HEIGHT);
-            if (m_initialFocus == nullptr)
-            {
-                m_initialFocus = button;
-            }
-            y += ITEM_SPACING;
+            addItemButton(fileNameText(m_folders[index]), index, y);
         }
     }
 
@@ -93,14 +113,8 @@ namespace Gui
         addEdit(ID_PASSWORD_EDIT, MARGIN, y + 24, 420, FIELD_HEIGHT, true);
         y += 56;
 
-        m_lengthStrengthCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
-        y += 20;
-        m_contentStrengthCtrl = addContentStrengthLabel(MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
-        y += 20;
-        m_caseStrengthCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
-        y += 20;
-        m_patternWarningCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 20);
-        y += 28;
+        addStrengthDisplay(y, 20);
+        y += 8;
 
         addLabel("Confirm the password for the new safe:", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 22);
         addEdit(ID_CONFIRM_EDIT, MARGIN, y + 24, 420, FIELD_HEIGHT, true);
@@ -122,13 +136,7 @@ namespace Gui
 
         for (std::size_t index = 0; index < m_safes.size(); ++index)
         {
-            const HWND button = addButton(fileNameText(m_safes[index]),
-                ID_ITEM_BASE + static_cast<int>(index), centeredX(440), y, 440, ITEM_HEIGHT);
-            if (m_initialFocus == nullptr)
-            {
-                m_initialFocus = button;
-            }
-            y += ITEM_SPACING;
+            addItemButton(fileNameText(m_safes[index]), index, y);
         }
     }
 
@@ -175,13 +183,7 @@ namespace Gui
 
         for (std::size_t index = 0; index < m_appNames.size(); ++index)
         {
-            const HWND button = addButton(m_appNames[index], ID_ITEM_BASE + static_cast<int>(index),
-                centeredX(440), y, 440, ITEM_HEIGHT);
-            if (m_initialFocus == nullptr)
-            {
-                m_initialFocus = button;
-            }
-            y += ITEM_SPACING;
+            addItemButton(m_appNames[index], index, y);
         }
     }
 
@@ -297,14 +299,7 @@ namespace Gui
             GENERATE_BUTTON_WIDTH, BUTTON_HEIGHT);
         y += 48;
 
-        m_lengthStrengthCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 16);
-        y += 16;
-        m_contentStrengthCtrl = addContentStrengthLabel(MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 16);
-        y += 16;
-        m_caseStrengthCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 16);
-        y += 16;
-        m_patternWarningCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 16);
-        y += 16;
+        addStrengthDisplay(y, 16);
 
         addLabel("Confirm the password for " + appDescription + ":", MARGIN, y,
             CLIENT_WIDTH - 2 * MARGIN, 20);
@@ -418,13 +413,7 @@ namespace Gui
         addEdit(ID_GENERATED_PASSWORD_EDIT, MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, FIELD_HEIGHT);
         y += 28;
 
-        m_lengthStrengthCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 18);
-        y += 18;
-        m_contentStrengthCtrl = addContentStrengthLabel(MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 18);
-        y += 18;
-        m_caseStrengthCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 18);
-        y += 18;
-        m_patternWarningCtrl = addLabel("", MARGIN, y, CLIENT_WIDTH - 2 * MARGIN, 18);
+        addStrengthDisplay(y, 18);
         y += 20;
 
         const HWND acceptButton = addButton("Accept password", ID_ACCEPT_GENERATED,

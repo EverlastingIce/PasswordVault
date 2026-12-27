@@ -65,6 +65,20 @@ namespace Gui
             Complex
         };
 
+        enum class PasswordConfirmationResult
+        {
+            Matched,
+            RetryRequested,
+            Declined
+        };
+
+        enum class AppFormResult
+        {
+            Ready,
+            StayOnForm,
+            PasswordMismatch
+        };
+
         struct WorkerResult
         {
             enum class Kind
@@ -92,6 +106,9 @@ namespace Gui
         LRESULT handleStaticColor(HDC deviceContext, HWND control) const;
         LRESULT handleDrawItem(const DRAWITEMSTRUCT& item) const;
         void handleCommand(int commandId);
+        void handleGeneratorCommand(int commandId);
+        void toggleGeneratorOption(int commandId);
+        [[nodiscard]] bool isGeneratorOptionSelected(int commandId) const;
         void handleBack();
         void handleItem(std::size_t index);
         void requestQuit();
@@ -101,11 +118,16 @@ namespace Gui
         void handleWorkerProgress(int percent);
         void startWorker(WorkerResult::Kind kind, std::string_view busyLabel,
             std::function<void(WorkerResult&, const Safe::ProgressCallback&)> task);
+        void startAppSaveWorker(WorkerResult::Kind kind, const std::string& safeName,
+            const std::string& appName, const Safe::AppEntry& entry);
         void addBusyControls(std::string_view label);
         void removeBusyControls();
         void setInteractiveControlsEnabled(bool enabled);
         void updateStrengthDisplay();
         void updateGeneratedPasswordDisplay();
+        void applyGeneratedPassword(std::string_view password);
+        [[nodiscard]] PasswordConfirmationResult confirmPasswordEntry(std::string_view password);
+        [[nodiscard]] AppFormResult readAppFormEntry(Safe::AppEntry& entry);
         void clearAppDraft();
 
         void clearControls();
@@ -116,6 +138,8 @@ namespace Gui
         HWND addTitle(std::string_view text);
         HWND addLabel(std::string_view text, int x, int y, int width, int height);
         HWND addContentStrengthLabel(int x, int y, int width, int height);
+        void addStrengthDisplay(int& y, int rowHeight);
+        void addItemButton(std::string_view label, std::size_t index, int& y);
         HWND addButton(std::string_view text, int id, int x, int y, int width, int height,
             bool defaultButton = false);
         HWND addEdit(int id, int x, int y, int width, int height, bool password = false);

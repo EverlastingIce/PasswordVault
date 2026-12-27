@@ -16,20 +16,20 @@ namespace Gui
     {
         return controlId == ID_NAME_EDIT || controlId == ID_USERNAME_EDIT ||
                controlId == ID_PASSWORD_EDIT || controlId == ID_CONFIRM_EDIT ||
-               controlId == ID_GENERATED_PASSWORD_EDIT || controlId == ID_ADDITIONAL_INFO_EDIT;
+               controlId == ID_GENERATED_PASSWORD_EDIT || controlId == ID_ADDITIONAL_INFO_EDIT ||
+               controlId == ID_GENERATOR_LENGTH_EDIT;
     }
 
     ////////////////////////////////////////////////////////////////////////////////
     LRESULT colorStaticControl(HDC deviceContext, HWND control,
-                               const StaticControlPaintState &state)
+        const StaticControlPaintState& state)
     {
-        const ThemeColors &colors = themeColors(state.darkMode);
+        const ThemeColors& colors = themeColors(state.darkMode);
         SetBkMode(deviceContext, TRANSPARENT);
 
         if (isEditControlId(GetDlgCtrlID(control)))
         {
-            SetTextColor(deviceContext,
-                         IsWindowEnabled(control) ? colors.text : colors.mutedText);
+            SetTextColor(deviceContext, IsWindowEnabled(control) ? colors.text : colors.mutedText);
             SetBkColor(deviceContext, colors.editBackground);
             return reinterpret_cast<LRESULT>(state.editBrush);
         }
@@ -58,8 +58,8 @@ namespace Gui
     }
 
     ////////////////////////////////////////////////////////////////////////////////
-    static void drawOpenDoorIcon(HDC deviceContext, const RECT &buttonRect, COLORREF color,
-                                 bool pressed)
+    static void drawOpenDoorIcon(HDC deviceContext, const RECT& buttonRect, COLORREF color,
+        bool pressed)
     {
         const int centerX = (buttonRect.left + buttonRect.right) / 2;
         const int centerY = (buttonRect.top + buttonRect.bottom) / 2 + (pressed ? 1 : 0);
@@ -124,15 +124,19 @@ namespace Gui
     }
 
     ////////////////////////////////////////////////////////////////////////////////
-    LRESULT drawOwnerDrawnButton(const DRAWITEMSTRUCT& item, bool darkMode,
-        bool keyboardNavigation, bool primary, HBRUSH windowBrush, bool tabSelected)
+    struct ButtonPaintStyle
     {
-        if (item.CtlType != ODT_BUTTON || item.hDC == nullptr)
-        {
-            return 0;
-        }
+        COLORREF fill;
+        COLORREF border;
+        COLORREF text;
+        bool pressed;
+        bool focused;
+    };
 
-        const ThemeColors& colors = themeColors(darkMode);
+    ////////////////////////////////////////////////////////////////////////////////
+    static ButtonPaintStyle resolveButtonPaintStyle(const DRAWITEMSTRUCT& item,
+        const ThemeColors& colors, bool darkMode, bool keyboardNavigation, bool accent)
+    {
         const bool disabled = (item.itemState & ODS_DISABLED) != 0;
         const bool pressed = (item.itemState & ODS_SELECTED) != 0;
         const bool focused = (item.itemState & ODS_FOCUS) != 0 && keyboardNavigation;
@@ -140,17 +144,10 @@ namespace Gui
         COLORREF fill = colors.buttonBackground;
         COLORREF border = colors.buttonBorder;
         COLORREF text = colors.text;
-        if ((primary || tabSelected) && !disabled)
+        if (accent && !disabled)
         {
             fill = pressed ? colors.accentPressed : colors.accent;
-            if (focused)
-            {
-                border = darkMode ? colors.accentPressed : colors.onAccent;
-            }
-            else
-            {
-                border = fill;
-            }
+            border = focused ? (darkMode ? colors.accentPressed : colors.onAccent) : fill;
             text = colors.onAccent;
         }
         else if (disabled)
@@ -163,34 +160,55 @@ namespace Gui
             fill = pressed ? colors.buttonPressed : colors.buttonBackground;
             border = focused ? colors.accent : colors.buttonBorder;
         }
+        return ButtonPaintStyle{fill, border, text, pressed, focused};
+    }
 
-        HDC deviceContext = item.hDC;
-        const RECT buttonRect = item.rcItem;
-        drawButtonBackground(deviceContext, buttonRect, windowBrush, fill, border, focused);
-
-        // The QUIT button keeps its text for accessibility but paints an open-door sign instead.
-        if (GetDlgCtrlID(item.hwndItem) == ID_QUIT)
-        {
-            drawOpenDoorIcon(deviceContext, buttonRect, text, pressed);
-            return 1;
-        }
-
-        const std::wstring label = controlText(item.hwndItem);
-        RECT textRect = buttonRect;
+    ////////////////////////////////////////////////////////////////////////////////
+    static void drawControlLabel(HDC deviceContext, HWND control, const RECT& rect,
+        COLORREF color, bool pressed, UINT format)
+    {
+        const std::wstring label = controlText(control);
+        RECT textRect = rect;
         if (pressed)
         {
             OffsetRect(&textRect, 0, 1);
         }
         SetBkMode(deviceContext, TRANSPARENT);
-        SetTextColor(deviceContext, text);
-        HFONT font = reinterpret_cast<HFONT>(SendMessageW(item.hwndItem, WM_GETFONT, 0, 0));
+        SetTextColor(deviceContext, color);
+        HFONT font = reinterpret_cast<HFONT>(SendMessageW(control, WM_GETFONT, 0, 0));
         HGDIOBJ oldFont = font == nullptr ? nullptr : SelectObject(deviceContext, font);
         DrawTextW(deviceContext, label.c_str(), static_cast<int>(label.size()), &textRect,
-            DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+            format | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
         if (oldFont != nullptr)
         {
             SelectObject(deviceContext, oldFont);
         }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    LRESULT drawOwnerDrawnButton(const DRAWITEMSTRUCT& item, bool darkMode,
+        bool keyboardNavigation, bool primary, HBRUSH windowBrush, bool tabSelected)
+    {
+        if (item.CtlType != ODT_BUTTON || item.hDC == nullptr)
+        {
+            return 0;
+        }
+
+        const ThemeColors& colors = themeColors(darkMode);
+        const ButtonPaintStyle style = resolveButtonPaintStyle(item, colors, darkMode,
+            keyboardNavigation, primary || tabSelected);
+        drawButtonBackground(item.hDC, item.rcItem, windowBrush, style.fill, style.border,
+            style.focused);
+
+        // The QUIT button keeps its text for accessibility but paints an open-door sign instead.
+        if (GetDlgCtrlID(item.hwndItem) == ID_QUIT)
+        {
+            drawOpenDoorIcon(item.hDC, item.rcItem, style.text, style.pressed);
+            return 1;
+        }
+
+        drawControlLabel(item.hDC, item.hwndItem, item.rcItem, style.text, style.pressed,
+            DT_CENTER);
         return 1;
     }
 
@@ -204,27 +222,12 @@ namespace Gui
         }
 
         const ThemeColors& colors = themeColors(darkMode);
-        const bool disabled = (item.itemState & ODS_DISABLED) != 0;
-        const bool pressed = (item.itemState & ODS_SELECTED) != 0;
-        const bool focused = (item.itemState & ODS_FOCUS) != 0 && keyboardNavigation;
-
-        COLORREF fill = colors.buttonBackground;
-        COLORREF border = colors.buttonBorder;
-        COLORREF text = colors.text;
-        if (disabled)
-        {
-            fill = colors.buttonDisabled;
-            text = colors.mutedText;
-        }
-        else
-        {
-            fill = pressed ? colors.buttonPressed : colors.buttonBackground;
-            border = focused ? colors.accent : colors.buttonBorder;
-        }
-
+        const ButtonPaintStyle style = resolveButtonPaintStyle(item, colors, darkMode,
+            keyboardNavigation, false);
         HDC deviceContext = item.hDC;
         const RECT buttonRect = item.rcItem;
-        drawButtonBackground(deviceContext, buttonRect, windowBrush, fill, border, focused);
+        drawButtonBackground(deviceContext, buttonRect, windowBrush, style.fill, style.border,
+            style.focused);
 
         constexpr int BOX_SIZE{16};
         const int boxLeft = buttonRect.left + 10;
@@ -252,35 +255,23 @@ namespace Gui
         DeleteObject(boxBrush);
         DeleteObject(boxPen);
 
-        const std::wstring label = controlText(item.hwndItem);
-        RECT textRect{boxRect.right + 8, buttonRect.top, buttonRect.right - 8, buttonRect.bottom};
-        if (pressed)
-        {
-            OffsetRect(&textRect, 0, 1);
-        }
-        SetBkMode(deviceContext, TRANSPARENT);
-        SetTextColor(deviceContext, text);
-        HFONT font = reinterpret_cast<HFONT>(SendMessageW(item.hwndItem, WM_GETFONT, 0, 0));
-        HGDIOBJ oldFont = font == nullptr ? nullptr : SelectObject(deviceContext, font);
-        DrawTextW(deviceContext, label.c_str(), static_cast<int>(label.size()), &textRect,
-            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
-        if (oldFont != nullptr)
-        {
-            SelectObject(deviceContext, oldFont);
-        }
+        const RECT textRect{boxRect.right + 8, buttonRect.top, buttonRect.right - 8,
+            buttonRect.bottom};
+        drawControlLabel(deviceContext, item.hwndItem, textRect, style.text, style.pressed,
+            DT_LEFT);
         return 1;
     }
 
     ////////////////////////////////////////////////////////////////////////////////
-    LRESULT drawContentStrength(const DRAWITEMSTRUCT &item,
-                                const Core::PasswordStrength &strength, bool darkMode, HBRUSH windowBrush)
+    LRESULT drawContentStrength(const DRAWITEMSTRUCT& item,
+        const Core::PasswordStrength& strength, bool darkMode, HBRUSH windowBrush)
     {
         if (item.hDC == nullptr)
         {
             return 0;
         }
 
-        const ThemeColors &colors = themeColors(darkMode);
+        const ThemeColors& colors = themeColors(darkMode);
         const RECT contentRect = item.rcItem;
         if (windowBrush != nullptr)
         {
@@ -292,7 +283,7 @@ namespace Gui
         HGDIOBJ oldFont = font == nullptr ? nullptr : SelectObject(item.hDC, font);
 
         int x = contentRect.left;
-        for (const Core::StrengthTextSegment &segment : Core::contentStrengthSegments(strength))
+        for (const Core::StrengthTextSegment& segment : Core::contentStrengthSegments(strength))
         {
             COLORREF color = colors.text;
             switch (segment.style)

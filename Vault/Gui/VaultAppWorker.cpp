@@ -83,6 +83,25 @@ namespace Gui
     }
 
     ////////////////////////////////////////////////////////////////////////////////
+    void VaultApp::startAppSaveWorker(WorkerResult::Kind kind, const std::string& safeName,
+        const std::string& appName, const Safe::AppEntry& entry)
+    {
+        startWorker(kind, "Encrypting safe",
+            [safePath = m_currentSafePath, safeName, appName, entry, contents = m_contents,
+                safePassword = m_safePassword, kind](WorkerResult& result,
+                const Safe::ProgressCallback& progress)
+            {
+                result.safeName = safeName;
+                result.appName = appName;
+                result.contents = kind == WorkerResult::Kind::UpdateApp
+                    ? Safe::SafeFile::updateApp(safePath, contents, appName, entry,
+                        safePassword, progress)
+                    : Safe::SafeFile::addApp(safePath, contents, appName, entry,
+                        safePassword, progress);
+            });
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
     void VaultApp::handleWorkerProgress(int percent)
     {
         if (!m_busy)
